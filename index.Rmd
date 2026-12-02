@@ -33,6 +33,75 @@ This is a work in progress document for an upcoming publication.
 
 ## Introduction
 
+<!-- Skeleton for introduction/paper (focus on a technical approach) -->
+
+<!-- 1. Introduction to seagrass/carbon -->
+<!--   a. linking it to carbon and the importance of carbon -->
+<!--   b. introduce a challenge of carbon stock accounting -->
+<!--   c. Europe specific and Z. noltii-specific -->
+
+<!-- -- seagrass as globally significant carbon stock (Fourqurean paper) -- why is this important? talk about carbon and implications of carbon stock. -->
+<!-- -- introduce an issue (carbon stock accounting) -->
+<!-- -- we need to estimate surfaces at this point in time -->
+<!-- Carbon -- do i introduce the problem, or the solution (i.e. blue carbon) what is my topic sentence? -->
+<!-- blue carbon seagrass maps used in NDCs (ten NDC countries -- any changes since then? Seychelles/Rowlands as an example) -->
+<!-- seagrass is a large marine group with many different species. although some species have been attributed with large blue carbon contribution, the large differences between species warrants  proper study into the blue carbon potential of the different species themselves. (Gomez 2025 paper) -->
+<!-- Z. noltii is a very common European seagrass. -->
+
+<!-- In the recent two decades, there has been a growing recognition of blue carbon ecosystems for their ability to capture and sequester carbon (duarte de paula costa, 2022), thereby contributing to climate change mitigation. The three classical blue carbon ecosystems, namely mangrove forests, seagrass meadows, and tidal marshes, have been estimated to store more than 30,000 Tg of carbon over an estimated total surface of about 185 million ha (macreadie, 2021). Among the aforementioned ecosystems, seagrass meadows have received the least academic attention (duarte de paula costa, 2022) in spite of having the largest spatial potential for restoration (macreadie, 2021). Furthermore, seagrasses are a group of marine plants consisting at least 60 different species with different life forms and strategies and thus different contribution to the carbon sequestration (gomis 2025). To illustrate using two common European species, the persistent _Posidonia_ meadows have an estimated mean total carbon stock of almost 10,000 kg C ha\textsuperscript{-1} compared to the 500 kg C ha\textsuperscript{-1} of the opportunistic _Zostera_ meadows (gomis, 2025). Finally, carbon stock accounting requires knowing the distribution and extent of the seagrass meadows, which can be laborious and expensive to acquire. -->
+
+<!-- 2. Introduction to remote sensing -->
+<!--   a. Remote sensing and spatial processing -->
+<!--   b. Bring in what ICE CREAMS has offered and how it can be extended to carbon stock -->
+
+<!-- -- introduce remote sensing and spatial processing as solutions -->
+<!-- -- general ways -->
+<!-- -- build up from ICE CREAMS ndvi and classification work -->
+
+<!-- remote sensing as cost-effective way for blue carbon accounting (malerba 2023) -->
+
+<!-- Remote sensing involves the use of satellite or airborne imagery to map and/or monitor an area. With the freely available medium spatial resolution Landsat imagery and high spatial resolution Sentinel-2 imagery, large areas can be rapidly and feasibly mapped, which is highly useful for blue carbon accounting (malerba, 2023). [@davies2026] have implemented an ICE CREAMS neural network to map the intertidal seagrass of the Europe coasts using Sentinel-2 and estimate their cumulative seagrass area. By building on this model to estimate biomass and combining it with carbon stock data, a rapid and feasible seagrass carbon stock map can be produced for carbon stock accounting.  -->
+
+<!-- 3. Carbon mapping -->
+<!--   a. Introduce it as a rapid assessment of seagrass carbon stock across space -->
+<!--   b. What has already been done by previous papers on seagrass carbon mapping -->
+
+<!-- -- carbon mapping with tier 1 or tier 2 estimates -- but not with local values -- risk inaccuracy in mapping/upscaling -->
+<!-- -- look at the carbon stock papers for Z. noltii -- global databases -->
+<!-- -- mention ABB, BGB, soil Carbon and the limitations to map these with RS and what other studies have done so far. -->
+<!-- -- introduce carbon mapping? -->
+<!-- rapid assessment of seagrass Z. noltii carbon stock (Wicaksono, 2022 -- adapted)  -->
+
+<!-- -- ana has already done this mapping for one site/point over time. we're doing this for many sites over one time and then extrapolating across the whole image -->
+<!-- Wicaksono (2022) also did a Sentinel-2 to destructive sampling approach in indonesia for carbon mapping, then did a multitemporal analysis. their AGC was derived based on Wahyudi. -->
+
+<!-- -- lebrasse et al 2022 estimated seagrass carbon stocks of subtidal seagrass from LAI using a series of transfer coefficients. LAI to fresh biomass to dry biomass, then carbon. They used previously established relationships from other papers. They might have considered uncertainty too. all derived products have similar variations with the original base variable. Site chosen was a long term stable site, thus temporal upscaling is less of an issue. Yet, they still noticed seagrass decline after hurricane or tropical storm events. For the DCNN, the Landsat-8 compared to WV-2 performance was better at F-score (abs) 0.97 and F-score (pres) 0.87 versus the Landsat-5 to WV-2 F-score (abs) 0.94 and F-score (pres) 0.63. While they did use in-situ measurements, it was for an older airborne campaign in 2006 versus their training images in 2010 (LS5) and 2013 (LS8). -->
+
+<!-- -- match the carbon stock estimate fieldwork with the closest satellite image and get an algo. (versus other papers that match previous separate coring work [roca, 2025 -- balearic]) -->
+
+<!-- Carbon mapping is the rapid assessment of seagrass carbon stock using remote sensing.  -->
+
+
+
+<!-- ```{r gap} -->
+
+<!-- # i'm using this as a temporary breaker so i can focus on just one section/paragraph at a time -->
+<!-- ``` -->
+
+
+
+<!-- 4. Our proposed approach -->
+<!--   a. Our novel point -- use of spectroradiometer-derived reflectance to produce a relationship to biomass and carbon -->
+
+<!-- -- What is novel about this approach/paper? -->
+<!-- Selling point: develop a method to estimate AGC and BGC from NDVI (i.e. satellite imagery) based on spectroradiometer derived relationship -->
+
+
+
+
+
+
+<!-- - write towards flux (discussion/conclusion) -->
 
 Work in progress.
 
@@ -437,7 +506,10 @@ The relationships established in Section 2.3. were applied to the masked Sentine
 
 #### Validation and error propagation
 
-WIP.
+The 89% confidence interval were produced using a bootstrap approach with 2000 iterations. For every iteration, the residuals were obtained by subtracting the data values with the predicted values based on the relationship equation. The residuals were resampled with replacement randomly and add back to the predicted y values. Using this resampled dataset, the equation and its parameters were optimised using the optim() function with the "L-BFGS" method for the purposes of defining bounds to the parameters if needed [@stats2025]. A new non-linear curve was then obtained by plotting the equation with the optimised parameter for that iteration. All 2000 curves were collated into a boostrapping sampling distribution and then used to calculate the upper and lower percentiles of the 89% confidence interval using the qt() function [@stats2025].
+
+WIP for error propagation.
+
 
 ## Results
 
@@ -446,7 +518,7 @@ WIP.
 #| error: false
 #| message: false
 #| warning: false
-#| fig.cap: 'Min-max standardised values of spectroradiometer measurements to the leaf dry weight.'
+#| fig.cap: 'Standardised values of spectroradiometer measurements to the leaf dry weight.'
 
 combine_biomass_reflectance_2 <- function(biomass, reflectance) {
   minmax <- reflectance %>%
@@ -499,13 +571,16 @@ reflectance %>%
 #| fig.cap: 'Relationship between the spectroradiometer-derived NDVI values and the seagrass aboveground biomass (AGB) (left) and the spectroradiometer-derived NDVI values and the seagrass aboveground carbon (AGC) (right).'
 
 ## function to create CI for curves
-create_bootstrap_ci <- function(fun, fun_param, x, y, no_of_iter, p.ci, seed = NULL) {
+create_bootstrap_ci <- function(fun, fun_param, x, y, no_of_iter, p.ci, seed = NULL, lwr_bounds = NULL, upr_bounds = NULL) {
   if(!is.null(seed)) {set.seed(seed)}
   if(!is.function(fun)) {stop("Please provide a function variable as input.")}
   if(p.ci < 0 | p.ci > 1) {stop("Please give a probability range of between 0 to 1.")}
+  if(is.null(lwr_bounds)) {lwr_bounds = c(-Inf, 0, -Inf)}
+  if(is.null(upr_bounds)) {upr_bounds = c(Inf, Inf, 0)}
   
   df <- cbind(x,y) %>%
-    as.data.frame()
+    as.data.frame() %>%
+    drop_na(x, y)
   
   residual <- df$y - fun(df$x, fun_param)
   
@@ -532,7 +607,7 @@ create_bootstrap_ci <- function(fun, fun_param, x, y, no_of_iter, p.ci, seed = N
           "^"(2) %>%
           sum(na.rm = TRUE)
       }
-      # , method = "L-BFGS", lower = c(10, 0, -10), upper = c(90, 5, 0)
+      , method = "L-BFGS", lower = lwr_bounds, upper = upr_bounds
       ),
     silent = TRUE)
     
@@ -569,7 +644,8 @@ create_bootstrap_ci <- function(fun, fun_param, x, y, no_of_iter, p.ci, seed = N
 }
 
 df.ndvi.agb <- df %>%
-  select(ID, A_per_m2, ndvi, year, site) 
+  select(ID, A_per_m2, ndvi, year, site) %>%
+  drop_na(A_per_m2, ndvi)
 
 # base_size <- 14 # change here if previous value is no longer desired
 
@@ -600,11 +676,15 @@ plt.ndvi_agb <- ggplot(df.ndvi.agb, aes(x = A_per_m2, y = ndvi)) +
 
 ## parameters obtained using a small grid approach to find lowest RMSE
 ## same as create_bootstrap_ci, but without adding residuals
+df.ndvi_agc <- df %>%
+  select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
+  drop_na(Carbon_stock_A, ndvi)
+
 param.ndvi_agc <- c(0.66586, 0.74378, -0.048368)
-ci.ndvi_agc <- create_bootstrap_ci(f.ndvi_agb, param.ndvi_agc, df$Carbon_stock_A, df$ndvi, 2000, 0.89, 1)
+ci.ndvi_agc <- create_bootstrap_ci(f.ndvi_agb, param.ndvi_agc, df.ndvi_agc$Carbon_stock_A, df.ndvi_agc$ndvi, 2000, 0.89, 1)
 param.ndvi_agc.plot <- param.ndvi_agc
 
-plt.ndvi_agc <- df %>%
+plt.ndvi_agc <- df.ndvi_agc %>%
   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
   ggplot(aes(x = Carbon_stock_A, y = ndvi)) +
     geom_ribbon(data = ci.ndvi_agc$ci, aes(x = x, ymin = lwr, ymax = upr), alpha = 0.4, inherit.aes = FALSE) +
@@ -627,23 +707,11 @@ plt.ndvi_agb + plt.ndvi_agc
 ```
 
 
-```{r checkndvi}
-#| echo: false
-#| error: false
-#| message: false
-#| warning: false
+The equation in Figure \@ref(fig:NDVIvsAGBcurve) was algebraically inverted and used for the estimation of aboveground carbon from NDVI:
 
-### test NDVI S2 vs upscaled agb (s2 pixel level) --> so that it's easier to understand the output & unit conversion
-## match agb values from experiment to s2 ndvi values and plot a graph out.
-
-```
-
-
-<!-- This is the equation used for the estimation of aboveground carbon from NDVI: -->
-
-<!-- \begin{equation} -->
-<!-- \text{AGC} = 0.35 * \mathrm{e}^{8.2*\text{NDVI}} (\#eq:ndviagc) -->
-<!-- \end{equation} -->
+\begin{equation}
+\text{AGC} = -20 \times \ln(1.35 - 2.01 \times \text{NDVI}) (\#eq:ndviagc)
+\end{equation}
 
 
 ```{r AGBBGBratio}
@@ -677,11 +745,26 @@ df.agbbgb %>%
 #| message: false
 #| warning: false
 
+#### This one derives AGC via NDVI directly.
+## However, with BGC, owing to the carbon content difference between leaves and roots, a conversion to AGB and then BGB is warranted
+
+param.agc_ndvi <- c(20, 1.351351, -2.016942)
+param.agb_ndvi <- c(50, 1.176471, -1.730104)
+
 ## Derive AGB via NDVI (curve)
 ndvi_to_agb <- function(ndvi) {
-  capped_ndvi <- clamp(ndvi, upper = 0.68)
+  capped_ndvi <- clamp(ndvi, upper = param.ndvi_agb[1])
   
-  output <- -50*log(1.18-1.73*capped_ndvi)
+  output <- -param.agb_ndvi[1]*log(param.agb_ndvi[2]+param.agb_ndvi[3]*capped_ndvi)
+  
+  return(clamp(output, lower = 0))
+}
+
+## Derive AGC via NDVI (curve)
+ndvi_to_agc <- function(ndvi) {
+  capped_ndvi <- clamp(ndvi, upper = param.ndvi_agc[1])
+  
+  output <- -param.agc_ndvi[1]*log(param.agc_ndvi[2]+param.agc_ndvi[3]*capped_ndvi)
   
   return(clamp(output, lower = 0))
 }
@@ -709,12 +792,8 @@ icecreams.cover.AV <- icecreams.AV$Seagrass_Cover %>%
 seagrass_agb.AV <- ndvi_to_agb(ndvi.AV)
 
 # AGB to carbon stock --> first aboveground carbon stock map
-# multiplied by site carbon content, aboveground
-seagrass_agc.AV <- mean_TOC %>%
-  dplyr::filter(site == 'AV') %>%
-  select(mean_TOC_A) %>%
-  pull() %>%
-  "*"(seagrass_agb.AV)
+# directly deriving it from NDVI
+seagrass_agc.AV <- ndvi_to_agc(ndvi.AV)
   
 # AGB to BGB using mean ratio approach
 seagrass_bgb.AV <- seagrass_agb.AV %>%
@@ -747,12 +826,8 @@ icecreams.cover.BB <- icecreams.BB$Seagrass_Cover %>%
 seagrass_agb.BB <- ndvi_to_agb(ndvi.BB)
 
 # AGB to carbon stock --> first aboveground carbon stock map
-# multiplied by site carbon content, aboveground
-seagrass_agc.BB <- mean_TOC %>%
-  dplyr::filter(site == 'BB') %>%
-  select(mean_TOC_A) %>%
-  pull() %>%
-  "*"(seagrass_agb.BB)
+# directly deriving it from NDVI
+seagrass_agc.BB <- ndvi_to_agc(ndvi.BB)
   
 # AGB to BGB using mean ratio approach
 seagrass_bgb.BB <- seagrass_agb.BB %>%
@@ -785,12 +860,8 @@ icecreams.cover.CB <- icecreams.CB$Seagrass_Cover %>%
 seagrass_agb.CB <- ndvi_to_agb(ndvi.CB)
 
 # AGB to carbon stock --> first aboveground carbon stock map
-# multiplied by site carbon content, aboveground
-seagrass_agc.CB <- mean_TOC %>%
-  dplyr::filter(site == 'CB') %>%
-  select(mean_TOC_A) %>%
-  pull() %>%
-  "*"(seagrass_agb.CB)
+# directly deriving it from NDVI
+seagrass_agc.CB <- ndvi_to_agc(ndvi.CB)
   
 # AGB to BGB using mean ratio approach
 seagrass_bgb.CB <- seagrass_agb.CB %>%
@@ -836,7 +907,6 @@ seagrass_bgc.CB <- mean_TOC %>%
 
 knitr::include_graphics('map/Predicted_carbon_map_v2.png')
 ```
-
 
 
 ```{r tablecarbonmaps2025}
@@ -1020,10 +1090,14 @@ f.agc_ndvi <- function(x, p) {-p[1]*log(p[2]+p[3]*x)}
 param.agc_ndvi <- c(20, 1.351351, -2.016942)
 # param.agc_ndvi <- c(50, 1.176471, -1.730104)
 
-ci.agc_ndvi <- create_bootstrap_ci(f.agc_ndvi, param.agc_ndvi, df$ndvi, df$Carbon_stock_A, 2000, 0.89, 1)
+df.agc_ndvi <- df %>%
+  select(ID, ndvi, Carbon_stock_A, ndvi, year, site, Group) %>%
+  drop_na(ndvi, Carbon_stock_A)
+
+ci.agc_ndvi <- create_bootstrap_ci(f.agc_ndvi, param.agc_ndvi, df.agc_ndvi$ndvi, df.agc_ndvi$Carbon_stock_A, 2000, 0.89, 1, c(15, 1, -4), c(25, Inf, 0))
 param.agc_ndvi.plot <- param.agc_ndvi
 
-plt.agcNDVI.curve <- df %>%
+plt.agcNDVI.curve <- df.agc_ndvi %>%
   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
   ggplot(aes(x = ndvi, y = Carbon_stock_A)) +
     geom_ribbon(data = ci.agc_ndvi$ci, aes(x = x, ymin = lwr, ymax = upr), alpha = 0.4, inherit.aes = FALSE) +
