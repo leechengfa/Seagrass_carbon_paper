@@ -22,22 +22,21 @@ library(dplyr)
 library(tidyr)
 library(signal)
 library(stringr)
+library(minpack.lm)
+library(propagate)
+library(mgcv)
 library(ggplot2)
 library(geomtextpath)
 library(patchwork)
 library(terra)
 library(ggpubr)
-# library(ggiraph)
-# library(stringr)
-# library(ggtext)
-# library(see)
 ```
 
 This is a work in progress document for an upcoming publication.
 
 ## Introduction
 
-Work in progress
+Work in progress.
 
 ## Methods and Materials
 
@@ -221,59 +220,83 @@ biomass.BB.2018 <- read.csv('data/biomass_carbon/2018_09_Bourgneuf_cores_biomass
          site = 'BB', year = '2018',
          ID = paste(Sample_ID, year, sep = ".") %>% gsub('_61', '', .),
          Group = paste(site, year, sep = "_"),
-         TOC_A = NA, TOC_B = NA) %>%
+         TOC_A = NA, TOC_B = NA, se_moisture_A = NA, se_moisture_B = NA) %>%
   select(-c(Percent_cover, Sample_ID, `Leaf_dry_weight_g`)) %>%
   dplyr::filter(!is.na(A_per_m2))
 
 biomass.BB.2019 <- read_xlsx('data/biomass_carbon/Data AGB BGB Bourgneuf 2019.xlsx') %>%
   rename(ID = Sample_ID, A_per_m2 = `Leaf biomass (g DW m-2)`, B_per_m2 = `Rizhome biomass  (g DW m-2)`) %>%
   mutate(site = 'BB', year = 2019, Group = paste(site, year, sep = "_"),
-         TOC_A = NA, TOC_B = NA, ndvi = NDVI) %>%
+         TOC_A = NA, TOC_B = NA, ndvi = NDVI, se_moisture_A = NA, se_moisture_B = NA) %>%
   select(-c(`Seagrass coverage (%)`, NDVI)) 
 
+moisture.BB.2025 <- read_xlsx('data/biomass_carbon/Bourgneuf2025_Biomass_C_cores.xlsx', sheet = 'moisture') %>%
+  mutate(moisture = `Transferred weight after 3 hours`/`Initial weight`) %>%
+  group_by(Group, PartType) %>%
+  summarise(mean_moisture = mean(moisture), se_moisture = diff(t.test(moisture)$conf.int)/sqrt(2*4.303))
 biomass.BB.2025 <- read_xlsx('data/biomass_carbon/Bourgneuf2025_Biomass_C_cores.xlsx') %>%
   mutate(Label = str_split_i(Label, pattern = "_", -1)) %>%
+  full_join(moisture.BB.2025, by = join_by(Group, PartType)) %>%
   select(-c(PartType, Habitat)) %>%
+  mutate(DryMassIC = as.numeric(DryMassIC) * mean_moisture, DryMassTC = as.numeric(DryMassTC) * mean_moisture) %>%
   pivot_wider(names_from = Label, 
-              values_from = c(DryMassTotal, DryMassTC, CarbonTC, DryMassIC, CarbonIC)) %>%
+              values_from = c(DryMassTotal, DryMassTC, CarbonTC, DryMassIC, CarbonIC, mean_moisture, se_moisture)) %>%
   mutate(A_per_m2 = convert_biomass_to_per_m2(as.numeric(DryMassTotal_A)/1000),
          B_per_m2 = convert_biomass_to_per_m2(as.numeric(DryMassTotal_B)/1000),
+         
          TOC_A = (as.numeric(CarbonTC_A)/1000)/(as.numeric(DryMassTC_A)/1000) - (as.numeric(CarbonIC_A)/1000)/(as.numeric(DryMassIC_A)/1000),
          TOC_B = (as.numeric(CarbonTC_B)/1000)/(as.numeric(DryMassTC_B)/1000) - (as.numeric(CarbonIC_B)/1000)/(as.numeric(DryMassIC_B)/1000),
          site = 'BB', year = 2025) %>%
-  select(-c(DryMassTotal_A,DryMassTotal_B,DryMassTC_A,DryMassTC_B,CarbonTC_A,CarbonTC_B,DryMassIC_A,DryMassIC_B,CarbonIC_A,CarbonIC_B,CoreType))
+  select(-c(DryMassTotal_A,DryMassTotal_B,DryMassTC_A,DryMassTC_B,CarbonTC_A,CarbonTC_B,DryMassIC_A,DryMassIC_B,CarbonIC_A,CarbonIC_B,CoreType,mean_moisture_A,mean_moisture_B))
 
+moisture.AV.2025 <- read_xlsx('data/biomass_carbon/Aveiro2025_Biomass_C_cores.xlsx', sheet = 'moisture') %>%
+  mutate(moisture = `Transferred weight after 3 hours`/`Initial weight`) %>%
+  group_by(Group, PartType) %>%
+  summarise(mean_moisture = mean(moisture), se_moisture = diff(t.test(moisture)$conf.int)/sqrt(2*4.303))
 biomass.AV.2025 <- read_xlsx('data/biomass_carbon/Aveiro2025_Biomass_C_cores.xlsx', sheet = 'data') %>%
   mutate(Label = str_split_i(Label, pattern = "_", -1),
          DryMassTotal = as.numeric(DryMassTotal),
          DryMassTotal = case_when(Habitat == 'seagrass' ~ DryMassTotal, 
                                   Habitat != 'seagrass' & !is.na(DryMassTotal) ~ 0)) %>%
+  full_join(moisture.AV.2025, by = join_by(Group, PartType)) %>%
   select(-c(PartType, Habitat)) %>%
+  mutate(DryMassIC = as.numeric(DryMassIC) * mean_moisture, DryMassTC = as.numeric(DryMassTC) * mean_moisture) %>%
   pivot_wider(names_from = Label, 
-              values_from = c(DryMassTotal, DryMassTC, CarbonTC, DryMassIC, CarbonIC)) %>%
+              values_from = c(DryMassTotal, DryMassTC, CarbonTC, DryMassIC, CarbonIC, mean_moisture, se_moisture)) %>%
   mutate(A_per_m2 = case_when(DryMassTotal_B > 0 ~ convert_biomass_to_per_m2(as.numeric(DryMassTotal_A)/1000),
                               DryMassTotal_B == 0 ~ 0), # if there's no root biomass, the leaf biomass are not growing at this station
          B_per_m2 = convert_biomass_to_per_m2(as.numeric(DryMassTotal_B)/1000),
          TOC_A = (as.numeric(CarbonTC_A)/1000)/(as.numeric(DryMassTC_A)/1000) - (as.numeric(CarbonIC_A)/1000)/(as.numeric(DryMassIC_A)/1000),
          TOC_B = (as.numeric(CarbonTC_B)/1000)/(as.numeric(DryMassTC_B)/1000) - (as.numeric(CarbonIC_B)/1000)/(as.numeric(DryMassIC_B)/1000),
          site = 'AV', year = 2025, ID = gsub(' ', '', ID)) %>%
-  select(-c(DryMassTotal_A,DryMassTotal_B,DryMassTC_A,DryMassTC_B,CarbonTC_A,CarbonTC_B,DryMassIC_A,DryMassIC_B,CarbonIC_A,CarbonIC_B,CoreType))
+  select(-c(DryMassTotal_A,DryMassTotal_B,DryMassTC_A,DryMassTC_B,CarbonTC_A,CarbonTC_B,DryMassIC_A,DryMassIC_B,CarbonIC_A,CarbonIC_B,CoreType,mean_moisture_A,mean_moisture_B))
 
+## insufficient moisture data for leaves. 
+## given that the moisture data for the roots/leaves per group in the sites are similar, we assume that this carries over to the groups in Cadiz
+## although the groups have different moisture %, the data has to be pooled because of insufficient dataset
+moisture.CB.2025 <- read_xlsx('data/biomass_carbon/Cadiz2025_Biomass_C_cores.xlsx', sheet = 'moisture') %>%
+  mutate(moisture = `Transferred weight after 3 hours`/`Initial weight`) %>%
+  # group_by(Group) %>%
+  mutate(mean_moisture = mean(moisture), se_moisture = diff(t.test(moisture)$conf.int)/sqrt(2*4.303)) %>%
+  select(Group, mean_moisture, se_moisture) %>%
+  distinct()
 biomass.CB.2025 <- read_xlsx('data/biomass_carbon/Cadiz2025_Biomass_C_cores.xlsx', sheet = 'data') %>%
+  full_join(moisture.CB.2025, by = join_by(Group)) %>%
          # fix bare points with a non-zero seagrass biomass despite being bare (zero)
   mutate(DryMassTotal = case_when(Habitat == 'bare' ~ 0,
                                   .default = as.numeric(as.character(DryMassTotal))),
          PartType = case_when(PartType == 'Leaves' ~ 'A', 
                               PartType == 'Roots' ~ 'B')) %>%
   select(-c(Label, Habitat)) %>%
+  mutate(DryMassIC = as.numeric(DryMassIC) * mean_moisture, DryMassTC = as.numeric(DryMassTC) * mean_moisture) %>%
   pivot_wider(names_from = PartType, 
-              values_from = c(DryMassTotal, DryMassTC, CarbonTC, DryMassIC, CarbonIC)) %>%
+              values_from = c(DryMassTotal, DryMassTC, CarbonTC, DryMassIC, CarbonIC, mean_moisture, se_moisture)) %>%
   mutate(A_per_m2 = convert_biomass_to_per_m2(as.numeric(DryMassTotal_A)/1000),
          B_per_m2 = convert_biomass_to_per_m2(as.numeric(DryMassTotal_B)/1000),
          TOC_A = (as.numeric(CarbonTC_A)/1000)/(as.numeric(DryMassTC_A)/1000) - (as.numeric(CarbonIC_A)/1000)/(as.numeric(DryMassIC_A)/1000),
          TOC_B = (as.numeric(CarbonTC_B)/1000)/(as.numeric(DryMassTC_B)/1000) - (as.numeric(CarbonIC_B)/1000)/(as.numeric(DryMassIC_B)/1000),
          site = 'CB', year = 2025, ID = paste0('ST',gsub(' ', '', ID))) %>%
-  select(-c(DryMassTotal_A,DryMassTotal_B,DryMassTC_A,DryMassTC_B,CarbonTC_A,CarbonTC_B,DryMassIC_A,DryMassIC_B,CarbonIC_A,CarbonIC_B,CoreType)) %>%
+  select(-c(DryMassTotal_A,DryMassTotal_B,DryMassTC_A,DryMassTC_B,CarbonTC_A,CarbonTC_B,DryMassIC_A,DryMassIC_B,CarbonIC_A,CarbonIC_B,CoreType,mean_moisture_A,mean_moisture_B)) %>%
   dplyr::filter(A_per_m2 < 600) # check value
 ```
 
@@ -316,7 +339,8 @@ df <- rbind(BB.2018, BB.2019, BB.2025, AV.2025, CB.2025)
 mean_TOC <- df %>%
   select(TOC_A, TOC_B, year, site) %>%
   group_by(year, site) %>%
-  summarise(mean_TOC_A = mean(TOC_A, na.rm = TRUE), mean_TOC_B = mean(TOC_B, na.rm = TRUE)) %>%
+  summarise(mean_TOC_A = mean(TOC_A, na.rm = TRUE), mean_TOC_B = mean(TOC_B, na.rm = TRUE), 
+            se_TOC_A = sd(TOC_A, na.rm = TRUE)/sqrt(sum(!is.na(TOC_A))), se_TOC_B = sd(TOC_B, na.rm = TRUE)/sqrt(sum(!is.na(TOC_B)))) %>%
   ungroup() %>%
   select(-year) %>%
   dplyr::filter(!is.na(mean_TOC_A))
@@ -344,52 +368,10 @@ df <- df %>%
 df <- df %>%
   dplyr::filter(!ID %in% c("NR43", "RG5", "RG12", "RG13", "NR52", "NR44", "ST02", "ST03", "ST05"))
 ```
+
 The fieldwork was conducted at all three sites as shown in Table 1. Other than the fieldwork done in 2025, additional field data for Bourgneuf Bay conducted in 2018 and 2019 were also included to the dataset.
 
-<!-- ```{r tableNoOfData} -->
-<!-- # #| echo: false -->
-<!-- # #| error: false -->
-<!-- # #| message: false -->
-<!-- # #| warning: false -->
-<!-- #  -->
-<!-- # count_valid <- function(vector) { -->
-<!-- #   return(sum(!is.na(vector))) -->
-<!-- # } -->
-<!-- #  -->
-<!-- # table.data <- data.frame( -->
-<!-- #   list( -->
-<!-- #     "Site" = c('Bourgneuf Bay', 'Bourgneuf Bay', 'Bourgneuf Bay', 'Ria de Aveiro', 'Cadiz Bay', 'Total'), -->
-<!-- #      -->
-<!-- #     "Year" = c(2018, 2019, 2025, 2025, 2025, ''), -->
-<!-- #      -->
-<!-- #     "Radiometry" = c(count_valid(BB.2018$ndvi), count_valid(BB.2019$ndvi), count_valid(BB.2025$ndvi), count_valid(AV.2025$ndvi), count_valid(CB.2025$ndvi),  -->
-<!-- #                      sum(c(count_valid(BB.2018$ndvi), count_valid(BB.2019$ndvi), count_valid(BB.2025$ndvi), count_valid(AV.2025$ndvi), count_valid(CB.2025$ndvi)))), -->
-<!-- #      -->
-<!-- #     "Aboveground biomass" = c(count_valid(BB.2018$A_per_m2), count_valid(BB.2019$A_per_m2), count_valid(BB.2025$A_per_m2), count_valid(AV.2025$A_per_m2), count_valid(CB.2025$A_per_m2),  -->
-<!-- #                               sum(c(count_valid(BB.2018$A_per_m2), count_valid(BB.2019$A_per_m2), count_valid(BB.2025$A_per_m2), count_valid(AV.2025$A_per_m2), count_valid(CB.2025$A_per_m2)))), -->
-<!-- #      -->
-<!-- #     "Belowground biomass" = c(count_valid(BB.2018$B_per_m2), count_valid(BB.2019$B_per_m2), count_valid(BB.2025$B_per_m2), count_valid(AV.2025$B_per_m2), count_valid(CB.2025$B_per_m2),  -->
-<!-- #                               sum(c(count_valid(BB.2018$B_per_m2), count_valid(BB.2019$B_per_m2), count_valid(BB.2025$B_per_m2), count_valid(AV.2025$B_per_m2), count_valid(CB.2025$B_per_m2)))),  -->
-<!-- #      -->
-<!-- #     "Aboveground carbon" = c(count_valid(BB.2018$TOC_A), count_valid(BB.2019$TOC_A), count_valid(BB.2025$TOC_A), count_valid(AV.2025$TOC_A), count_valid(CB.2025$TOC_A),  -->
-<!-- #                              sum(c(count_valid(BB.2018$TOC_A), count_valid(BB.2019$TOC_A), count_valid(BB.2025$TOC_A), count_valid(AV.2025$TOC_A), count_valid(CB.2025$TOC_A)))), -->
-<!-- #      -->
-<!-- #     "Belowground carbon" = c(count_valid(BB.2018$TOC_B), count_valid(BB.2019$TOC_B), count_valid(BB.2025$TOC_B), count_valid(AV.2025$TOC_B), count_valid(CB.2025$TOC_B),  -->
-<!-- #                              sum(c(count_valid(BB.2018$TOC_B), count_valid(BB.2019$TOC_B), count_valid(BB.2025$TOC_B), count_valid(AV.2025$TOC_B), count_valid(CB.2025$TOC_B)))), -->
-<!-- #      -->
-<!-- #     "Source" = c('@zoffoli2020', '@zoffoli2020', 'Current study', 'Current study', 'Current study', '') -->
-<!-- #   ) -->
-<!-- # ) -->
-<!-- #  -->
-<!-- # names(table.data) <- c('Site', 'Year', 'Radiometry', 'Aboveground biomass', 'Belowground biomass', 'Aboveground carbon', 'Belowground carbon', 'Source') -->
-<!-- #  -->
-<!-- # knitr::kable(table.data,  -->
-<!-- #              format = "pipe", -->
-<!-- #              align = 'c', -->
-<!-- #              caption = 'Available data across the different field campaign.') -->
-<!-- ``` -->
-
-For every station, seagrass cover was visually assessed with the aid of a 50 cm by 50 cm quadrat. The location of each station was measured using an Emlid Reach RS2+ GNSS receiver with RTK corrections.
+For every station in 2025, seagrass cover was visually assessed with the aid of a 50 cm by 50 cm quadrat. The location of each station was measured using an Emlid Reach RS2+ GNSS receiver with RTK corrections.
 
 #### Seagrass biomass
 
@@ -413,13 +395,13 @@ To measure the TC content in a sample, about 70g of powdered biomass was combust
 \text{Carbon content (g per C/g)} = \frac{\text{Measured carbon (g)}}{\text{Sample dry weight (g)}} (\#eq:carbon)
 \end{equation}
 
-A subset of the samples were used to test for possible water content in the sample. These samples were placed in a 105 &deg;C oven and measured after 2 hours and 3 hours. Any difference in weight was attributed to water content loss (Equation \@ref(eq:correctedDW)). Since only a subset was used in this test, the results were averaged and used to correct for the sample dry weight in Equation \@ref(eq:carbon).
+A subset of the samples were used to test for possible water content in the sample. These samples were placed in a 105 &deg;C oven and measured after 2 hours and 3 hours. Any difference in weight was attributed to water content loss (Equation \@ref(eq:correctedDW)). Since only a subset was used in this test, the results were averaged by site and type of biomass (above or belowground), and used to correct the resultant carbon content (Equation \@ref(eq:carbon)).
 
 \begin{equation}
-\text{Corrected dry weight} = \frac{\text{Pre-oven dry weight}}{\text{Post-oven dry weight}} \times \text{Subsampled dry weight} (\#eq:correctedDW)
+\text{Carbon content correction factor} = \frac{\text{Pre-oven dry weight}}{\text{Post-oven dry weight}} \times \text{Subsampled dry weight} (\#eq:correctedDW)
 \end{equation}
 
-The [difference between the TC and IC content is the total organic carbon content (TOC)](https://www.shimadzu.com/an/apl/24168/index.html) (Equation \@ref(eq:toc)). The TOC is the mass of organic carbon in a unit mass of a dry weight sample.
+The difference between the TC and IC content is the total organic carbon content (TOC) (Equation \@ref(eq:toc)). The TOC is the mass of organic carbon in a unit mass of a dry weight sample.
 
 \begin{equation}
 \text{TOC (g C/g)} = \text{TC} - \text{TIC} (\#eq:toc)
@@ -427,7 +409,7 @@ The [difference between the TC and IC content is the total organic carbon conten
 
 #### Radiometric measurements
 
-For select stations, in situ spectroradiometric measurements were measured using an ASD FieldSpec HandHeld 2. The ASD was calibrated using a white reference panel before each measurement to account for possible ambient light changes and instrumental noise. Twenty readings were measured per station and averaged to obtain an averaged spectrum. The averaged hyperspectral signature was smoothed with a Savitzky-Golay filter using the sgolayfilt() function [@signal2023] at third order and length of 11. While this means that the first and last five wavelengths would be dropped, given the spectroradiometer’s full wavelength range of 325 nm to 1075 nm and the final working range of 400 nm to 900 nm, these affected wavelengths will be filtered out anyway and thus irrelevant here.
+For select stations, _in situ_ spectroradiometric measurements were measured using an ASD FieldSpec HandHeld 2. The ASD was calibrated using a white reference panel before each measurement to account for possible ambient light changes and instrumental noise. Twenty readings were measured per station and averaged to obtain an averaged spectrum. The averaged hyperspectral signature was smoothed with a Savitzky-Golay filter at third order and window size of 11 [@signal2023].
 
 
 ```{r imagefieldwork}
@@ -444,7 +426,7 @@ For select stations, in situ spectroradiometric measurements were measured using
 #                           'image/field_coreprint.jpg','image/lab_agb.jpg',
 #                           'image/lab_bgb.jpg'
 #                           ))
-knitr::include_graphics('image/Combined_image_M&M_V2.png')
+knitr::include_graphics('image/Combined_image_M&M_v2.png')
 ```
 
 Post-smoothing, only the wavelengths from 400 nm to 900 nm were retained and a min-max standardisation was performed.
@@ -458,40 +440,85 @@ For comparison with the Sentinel 2 imagery, the wavelengths were degraded to the
 
 #### Establishing relationships between reflectance, biomass and carbon
 
-The relationships between the spectroradiometer reflectance and aboveground biomass were first investigated to develop an algorithm to predict aboveground biomass from reflectance. Next, the site-specific ratio between the aboveground and belowground biomass were derived to predict belowground biomass from aboveground biomass. Finally, the site-specific carbon content for both the above- and belowground biomass was investigated in order to predict carbon stock from the relevant biomass data.
+As the quantity of aboveground seagrass biomass (AGB) directly affects the spectroradiometer reflectance, the former was defined as the independent variable and latter as dependent variable for modelling. Since NDVI is expected to saturate at higher biomass, a non-linear asymtopic model was chosen as it was found to be the best model [@debly2026]. After the parameters a, b, and c of the forward asymptomic model were established [@minpacklm2023], it was algebraically inverted to obtain the inverse prediction equation. This approach was chosen to preserve the causal relationship between the AGB or aboveground seagrass carbon stock (AGC) versus the reflectance, which is a measurement of the former. Furthermore, owing to the optimisation approach by models in general, the model fit and uncertainty for the forward equation (Equation \@ref(eq:forwardfunction)) is not the same as that of its inverse (Equation \@ref(eq:inversefunction)). Inverting the uncertainty parameter would maintain the causal relationship as compared to remodelling the inverse relationship to calculate a different uncertainty. The derivation of the inverse prediction uncertainty parameter will be covered in Section \@ref(section:error). 
+
+\begin{equation}
+\begin{split}
+\text{NDVI} &= f(\text{AGB}) \\
+&= a\left(1 - b\exp(c\cdot\text{AGB})\right)
+\end{split} (\#eq:forwardfunction)
+\end{equation}
+
+\begin{equation}
+\begin{split}
+\text{AGB} &= f^{-1}(\text{NDVI}) \\
+&= \frac{1}{c}\ln(a - \text{NDVI}) - \frac{1}{c}\ln(ab) 
+\end{split} (\#eq:inversefunction)
+\end{equation}
+
+where a, b, and c are parameters of the forward model (Equation \@ref(eq:forwardfunction)).
+
+The carbon content of the seagrass was found to be site-specific and different between the AGB and belowground seagrass biomass (BGB). As the overarching goal was to predict aboveground carbon from reflectance, the AGC stock was derived from the AGB and site-specific aboveground carbon content, and then modelled against the spectroradiometer reflectance. As with the AGB, the reflectance measurement is a result of the existing material, and thus the same equation and inverse prediction equations (Equations \@ref(eq:forwardfunction) and \@ref(eq:inversefunction)) were applied using AGC instead of AGB.
+
+The relationship between AGB and BGB were deemed to be site-specific. As such, the mean belowground to aboveground biomass ratio (BGB/AGB ratio) were derived for each site and used as a conversion factor to estimate BGB from AGB. As with before, the site-specific belowground seagrass carbon content was then applied to the BGB to estimate the belowground seagrass carbon stock (BGC). 
 
 
 #### Satellite data and processing
 
 Low tide Sentinel-2 Level-2A Surface reflectance _R(λ)_ images with few clouds or cloud shadows over the study sites were identified and downloaded. 
 
-The images were then processed with the two step ICE CREAMS model approach. Firstly, an intertidal mask to produce an intertidal classification map, a seagrass cover map and a classification uncertainty map. Pixels that do not fulfil all three conditions were masked:
+The images were then processed with the two step ICE CREAMS model approach. Firstly, an intertidal mask to produce an intertidal classification map, a seagrass cover map and a classification uncertainty map. From the intertidal classification map, a seagrass distribution map is obtained by masking pixels that do not fulfil these three conditions:
 
 1.	Classified as seagrass in the ICE CREAMS classification map
 2.	Have a classification certainty of at least 60 %
 3.	Have a seagrass percent cover of at least 20%
 
-Next, the seagrass cumulative extent was calculated by summing the masked seagrass cover map. Since each pixel of the ICE CREAMS output maps is 100 m2, therefore each unit in percent cover of the pixel would directly translate into a unit area of the seagrass extent in square metres [@davies2024b]. 
-Since the current version of ICE CREAMS no longer provides an NDVI map as a default output, an NDVI image was derived from the masked Sentinel 2 Level 2A _R(λ)_ images using Equation \@ref(eq:ndvi).
+Next, the seagrass cumulative extent was calculated by summing the seagrass cover map that was masked by the seagrass distribution map. Since each pixel of the ICE CREAMS output maps is 100 m², therefore each unit in percent cover of the pixel would directly translate into a unit area of the seagrass extent in square metres [@davies2024b]. 
+
+Finally, an NDVI image was derived from the Sentinel 2 Level 2A _R(λ)_ images using Equation \@ref(eq:ndvi) and then masked by the seagrass distribution map to obtain a map of seagrass NDVI.
 
 
 #### Predicted seagrass carbon map
 
-The relationships established in Section 2.3. were applied to the masked Sentinel 2 Level 2A _R(λ)_ images to predict and map the above- and belowground seagrass biomass and their corresponding carbon content. By multiplying the seagrass biomass map with the relationship between seagrass biomass and carbon content, the seagrass carbon stock map can be obtained. These biomass and carbon stock maps were then separately summed to obtain the total seagrass biomass and total seagrass carbon stock in each site.
+The relationships established in Section 2.3. were applied to the seagrass NDVI images to predict and map the seagrass biomass and their carbon stock. As NDVI would saturate at higher biomass, an NDVI cap of 0.65 was applied to prevent the overprediction of AGB or AGC when saturation is reached. The established equations \@ref(eq:forwardfunction) and \@ref(eq:inversefunction) were used to compute the AGB and AGC, respectively. Any predictions less than zero were set to zero. Next, by combining the predicted AGB map with site-specific BGB/AGB ratio, the BGB map can be predicted. Finally, by applying the site-specific belowground carbon content to the predicted BGB map, then BGC map can be derived.
+
+All biomass and carbon stock maps were then aggregated to obtain the total seagrass biomass and total seagrass carbon stock at each site.
 
 
-#### Validation and error propagation
+#### Validation and error propagation {#section:error}
 
-WIP.
+The confidence intervals of the modelled equations were computed [@propagate2026] and the standard error (SE) was obtained from these confidence intervals. Since this SE is the prediction error of NDVI, it has to be inverted to approximate the prediction error of AGB or AGC when an inverse prediction is done. The SE of AGB or AGC was obtained by:
+
+\begin{equation}
+\begin{split} 
+\text{slope} &= f'(\text{AGB}) \\
+&= -abc\cdot\exp(c\cdot\text{NDVI}) 
+\end{split} (\#eq:forwarderror)
+\end{equation}
+
+\begin{equation}
+\text{SE}_{\text{AGB}} = \frac{\text{SE}_{\text{NDVI}}}{\text{slope}} (\#eq:inverseerror)
+\end{equation}
+
+As the data is processed through a series of relationships, the uncertainty will propagate and compound down the processing chain. Since these relationships are considered independent, any interaction of covariance between the relationships are ignored [@taylor2001]. Based on the SE as the measurement uncertainty, the formula for error propagation can be set as:
+
+\begin{equation}
+\text{SE}_{total} = \sqrt{\sum_{i=1}^{N} \text{SE}_i^2} (\#eq:errorpropagateSE)
+\end{equation}
+
+where _i_ is a singular equation or process in the processing chain and _N_ is the total number of equations used in the estimation of the output.
+
 
 ## Results
+
+The spectroradiometer reflectance corresponded inversely to the dry weight of the seagrass aboveground biomass (AGB) (Figure \@ref(fig:plotNDVIincreasingbiomass)). When the biomass increases, reflectance decreases, particularly more at the wavelength ranges of approximately 400-500 nm and 650-700 nm. In contrast, the drop in reflectance is substantially less in the approximate range of 720-900 nm. 
 
 ```{r plotNDVIincreasingbiomass}
 #| echo: false
 #| error: false
 #| message: false
 #| warning: false
-#| fig.cap: 'Min-max standardised values of spectroradiometer measurements to the leaf dry weight.'
+#| fig.cap: 'Standardised values of spectroradiometer measurements to the leaf dry weight.'
 
 combine_biomass_reflectance_2 <- function(biomass, reflectance) {
   minmax <- reflectance %>%
@@ -511,7 +538,8 @@ reflectance <- rbind(
   combine_biomass_reflectance_2(biomass.BB.2025, reflectance.BB.2025),
   combine_biomass_reflectance_2(biomass.AV.2025, reflectance.AV.2025),
   combine_biomass_reflectance_2(biomass.CB.2025, reflectance.CB.2025)
-)
+) %>%
+  select(-c(se_moisture_A, se_moisture_B))
 
 base_size <- 14
 plot_label_wavelength <- 550
@@ -530,12 +558,104 @@ reflectance %>%
   drop_na() %>%
   ggplot(aes(x = Wavelength, y = std.value, colour = A_per_m2, group = ID)) + 
     geom_line(linewidth = 0.7) +
-    # geom_labelline(aes(label = paste(round(A_per_m2, 2), 'g/m²'), hjust = ID), linewidth = 0.7, straight = TRUE) +
     scale_colour_viridis_c(option = 'viridis', direction = -1, end = 0.95) +
     scale_hjust_discrete(range = c(0.1, 0.9)) +
     xlab('Wavelength (nm)') + ylab('Standardised\nreflectance') + labs(colour = "Dry weight\n(g/m²)") +
     theme_axis
 ```
+
+```{r NDVIvsAGBcurvepreprocessing}
+#| echo: false
+#| error: false
+#| message: false
+#| warning: false
+#| results: hide
+
+df.ndvi_agb <- df %>%
+  select(ID, A_per_m2, ndvi, year, site) %>%
+  drop_na(A_per_m2, ndvi)
+
+# base_size <- 14 # change here if previous value is no longer desired
+
+geom_point_setting <- geom_point(shape = 21, fill = 'grey', size = 3, stroke = 1.3)
+
+param.init.ndvi_agb <- c(0.67937, 0.84806, -0.019857) 
+
+fit.ndvi_agb <- nlsLM(ndvi ~ a * (1 - b*exp(c * A_per_m2)), data = df.ndvi_agb, start = list(a = param.init.ndvi_agb[1], b = param.init.ndvi_agb[2], c = param.init.ndvi_agb[3]))
+param.ndvi_agb <- coef(fit.ndvi_agb) %>%
+  as.vector()
+rmse.ndvi_agb <- residuals(fit.ndvi_agb, type = 'response') %>% 
+  "^"(2) %>% 
+  mean() %>% 
+  sqrt() 
+
+new.x.ndvi_agb <- seq(min(df.ndvi_agb$A_per_m2), max(df.ndvi_agb$A_per_m2), length.out = 50) %>%
+  data.frame(A_per_m2 = .)
+
+pred.ci.ndvi_agb <- predictNLS(fit.ndvi_agb, newdata = new.x.ndvi_agb, interval = 'confidence')
+df.ci.ndvi_agb <- cbind(new.x.ndvi_agb, pred.ci.ndvi_agb$summary[,1:6]) %>%
+  mutate(ndvi = mean.1, lwr = `2.5%`, upr = `97.5%`,
+         se = (`97.5%` - `2.5%`)/(2*qnorm(0.975)),
+         slope = -1*param.ndvi_agb[1]*param.ndvi_agb[2]*param.ndvi_agb[3]*exp(param.ndvi_agb[3]*A_per_m2)) %>%
+  select(ndvi, A_per_m2, se, slope, lwr, upr)
+
+plt.ndvi_agb <- ggplot(df.ndvi_agb, aes(x = A_per_m2, y = ndvi)) +
+  geom_ribbon(data = df.ci.ndvi_agb, aes(x = A_per_m2, ymin = lwr, ymax = upr), alpha = 0.4, inherit.aes = FALSE) +
+  geom_point_setting +
+  stat_function(fun = function(x) {param.ndvi_agb[1]*(1-param.ndvi_agb[2]*exp(param.ndvi_agb[3]*x))}, colour = 'black') +
+  xlab('AGB (g/m²)') + ylab('NDVI') +
+    annotate('text', x = 150, y = 0.1, hjust = 0, vjust = 0, label = substitute("RMSE =" ~ rmse,
+               list(rmse = rmse.ndvi_agb %>% signif(2)
+               )) %>%
+                as.expression() %>%
+                as.character(), 
+            parse = TRUE, colour = 'black', size = base_size*0.45) +
+  theme_axis
+
+## parameters obtained using a small grid approach to find lowest RMSE
+## same as create_bootstrap_ci, but without adding residuals
+df.ndvi_agc <- df %>%
+  select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
+  drop_na(Carbon_stock_A, ndvi)
+
+param.init.ndvi_agc <- c(0.69351497, 0.80496421, -0.04037941)
+
+fit.ndvi_agc <- nlsLM(ndvi ~ a * (1 - b*exp(c * Carbon_stock_A)), data = df.ndvi_agc, start = list(a = param.init.ndvi_agc[1], b = param.init.ndvi_agc[2], c = param.init.ndvi_agc[3]))
+param.ndvi_agc <- coef(fit.ndvi_agc) %>%
+  as.vector()
+rmse.ndvi_agc <- residuals(fit.ndvi_agc, type = 'response') %>% 
+  "^"(2) %>% 
+  mean() %>% 
+  sqrt() 
+
+new.x.ndvi_agc <- seq(min(df.ndvi_agc$Carbon_stock_A), max(df.ndvi_agc$Carbon_stock_A), length.out = 50) %>%
+  data.frame(Carbon_stock_A = .)
+
+pred.ci.ndvi_agc <- predictNLS(fit.ndvi_agc, newdata = new.x.ndvi_agc, interval = 'confidence')
+df.ci.ndvi_agc <- cbind(new.x.ndvi_agc, pred.ci.ndvi_agc$summary[,1:6]) %>%
+  mutate(ndvi = mean.1, lwr = `2.5%`, upr = `97.5%`,
+         se = (`97.5%` - `2.5%`)/(2*qnorm(0.975)),
+         slope = -1*param.ndvi_agb[1]*param.ndvi_agb[2]*param.ndvi_agb[3]*exp(param.ndvi_agb[3]*Carbon_stock_A)) %>%
+  select(ndvi, Carbon_stock_A, se, slope, lwr, upr)
+
+plt.ndvi_agc <- df.ndvi_agc %>%
+  select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
+  ggplot(aes(x = Carbon_stock_A, y = ndvi)) +
+    geom_ribbon(data = df.ci.ndvi_agc, aes(x = Carbon_stock_A, ymin = lwr, ymax = upr), alpha = 0.4, inherit.aes = FALSE) +
+    stat_function(fun = function(x) {param.ndvi_agc[1]*(1-param.ndvi_agc[2]*exp(param.ndvi_agc[3]*x))}, colour = 'black') +
+    geom_point_setting +
+    xlab('AGC (g/m²)') + ylab('NDVI') +
+    annotate('text', x = 30, y = 0.1, hjust = 0, vjust = 0, label = substitute("RMSE =" ~ rmse,
+               list(rmse = rmse.ndvi_agc %>% signif(2)
+               )) %>%
+                as.expression() %>%
+                as.character(), 
+            parse = TRUE, colour = 'black', size = base_size*0.45) +
+    theme_axis
+```
+
+
+Figure \@ref(fig:NDVIvsAGBcurve) show a clear linear-like relationship between NDVI and AGB, up till about 0.6 in NDVI value when saturation begins and the NDVI reaches a plateau at approximately `r sprintf('%.2f', param.ndvi_agb[1])` (RMSE: `r sprintf('%.2f', rmse.ndvi_agb)`). When NDVI is compared against the pooled aboveground carbon stock (AGC), the relationship is similar, except that the saturation begins slightly earlier at about 0.55 in NDVI value and NDVI reaches a slightly lower plateau at approximately `r sprintf('%.2f', param.ndvi_agc[1])` (RMSE: `r sprintf('%.2f', rmse.ndvi_agc)`). An important observation is that NDVI might not be zero when there is no ABG or AGC present at 0 g/m².
 
 
 ```{r NDVIvsAGBcurve}
@@ -545,114 +665,100 @@ reflectance %>%
 #| warning: false
 #| fig.cap: 'Relationship between the spectroradiometer-derived NDVI values and the seagrass aboveground biomass (AGB) (left) and the spectroradiometer-derived NDVI values and the seagrass aboveground carbon (AGC) (right).'
 
-df.ndvi.agb <- df %>%
-  select(ID, A_per_m2, ndvi, year, site) 
-
-# base_size <- 14 # change here if previous value is no longer desired
-
-geom_point_setting <- geom_point(shape = 21, fill = 'grey', size = 3, stroke = 1.3)
-
-plt.ndvi_agb <- ggplot(df.ndvi.agb, aes(x = A_per_m2, y = ndvi)) +
-  geom_point_setting +
-  stat_function(fun = function(x) {0.67937*(1-0.84806*exp(-0.019857*x))}, colour = 'black') +
-  xlab('AGB (g/m²)') + ylab('NDVI') +
-  annotate('text', x = 20, y = 0.1, hjust = 0, vjust = 0, label = substitute(y == a * (1 - b*"*"*e^{c*"*"*x} ), 
-           list(x = "AGB", y = "NDVI",
-                a = 0.67937 %>% round(2),
-                b = 0.84806 %>% round(2),
-                c = 0.019857 %>% round(2)
-           )) %>% 
-              as.expression() %>%
-              as.character(), 
-          parse = TRUE, colour = 'black', size = base_size*0.3) +
-  theme_axis
-
-plt.ndvi_agc <- df %>%
-  select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
-  ggplot(aes(x = Carbon_stock_A, y = ndvi)) +
-    stat_function(fun = function(x) {0.675 - 0.75 * exp(-0.08*x)}, colour = 'black') +
-    geom_point_setting +
-    xlab('AGC (g/m²)') + ylab('NDVI') +
-    annotate('text', x = 0.0, y = 0.73, hjust = 0, vjust = 0, label = substitute(y == a * (1 - b*"*"*e^{c*"*"*x} ), 
-             list(x = "AGC", y = "NDVI",
-                  a = 0.675 %>% round(2),
-                  b = 0.75 %>% round(2),
-                  c = -0.08 %>% round(2)
-             )) %>% 
-                as.expression() %>%
-                as.character(), 
-            parse = TRUE, colour = 'black', size = base_size*0.3) +
-    theme_axis
-
 plt.ndvi_agb + plt.ndvi_agc
 ```
 
 
-```{r checkndvi}
+```{r inverseprediction}
 #| echo: false
 #| error: false
 #| message: false
 #| warning: false
+#| results: hide
 
-### test NDVI S2 vs upscaled agb (s2 pixel level) --> so that it's easier to understand the output & unit conversion
-## match agb values from experiment to s2 ndvi values and plot a graph out.
+f.agb_ndvi <- function(x, p) {p[1]*log(p[2] - x) - p[3]}
 
+# based on the inversion of the original equation, these parameters are now:
+param.agb_ndvi <- c(1/param.ndvi_agb[3], param.ndvi_agb[1], log(param.ndvi_agb[1]*param.ndvi_agb[2])/param.ndvi_agb[3])
+param.agc_ndvi <- c(1/param.ndvi_agc[3], param.ndvi_agc[1], log(param.ndvi_agc[1]*param.ndvi_agc[2])/param.ndvi_agc[3])
+
+
+## creation of a lookup table solely for the purpose of transmitting SE and CI info across the curve.
+# NDVI to AGB
+# fit the inverse equation and get a CI/SE. 
+
+df.ci.agb_ndvi <- df.ci.ndvi_agb %>%
+  drop_na(ndvi) %>%
+  mutate(# create lookup table
+         A_per_m2 = f.agb_ndvi(ndvi, param.agb_ndvi) %>% clamp(lower = 0)) %>%
+  rowwise() %>%
+  mutate(# derive se.fit from SEy/slope, then calculate the uncertainty and new lwr, upr
+         se.fit = se/slope, uncertainty = se.fit * 1.96,
+         lwr = A_per_m2 - uncertainty, upr = A_per_m2 + uncertainty
+         ) %>%
+  ungroup() %>%
+  drop_na(A_per_m2) %>%
+  select(-se, -slope)
+
+
+# NDVI to AGC
+df.ci.agc_ndvi <- df.ci.ndvi_agc %>%
+  drop_na(ndvi) %>%
+  mutate(# create lookup table
+         Carbon_stock_A = f.agb_ndvi(ndvi, param.agc_ndvi) %>% clamp(lower = 0)) %>%
+  rowwise() %>%
+  mutate(# derive se.fit from SEy/slope, then calculate the uncertainty and new lwr, upr
+         se.fit = se/slope, uncertainty = se.fit * 1.96,
+         lwr = Carbon_stock_A - uncertainty, upr = Carbon_stock_A + uncertainty
+         ) %>%
+  ungroup() %>%
+  drop_na(Carbon_stock_A) %>%
+  select(-se, -slope)
 ```
 
+By algebraically manipulating the equations in Figure \@ref(fig:NDVIvsAGBcurve), the inverse prediction equation for estimating the AGB from NDVI is:
 
+```{r inverseequationAGB}
+#| echo: false
+#| error: false
+#| message: false
+#| warning: false
+#| results: 'asis' # to force chunk to make output "as is", based on cat() --> parseable by rmarkdown
 
-<!-- ```{r lgAGCvsNDVI} -->
-<!-- # #| echo: false -->
-<!-- # #| error: false -->
-<!-- # #| message: false -->
-<!-- # #| warning: false -->
-<!-- # #| fig.cap: 'Relationship between the seagrass aboveground carbon (AGC) and the spectroradiometer-derived NDVI values.' -->
-<!-- #  -->
-<!-- # relabel_eq <- function(label, r2) { -->
-<!-- #   new_label <- gsub("italic\\(x\\)", "NDVI", label) %>% -->
-<!-- #     gsub("italic\\(y\\)", "ln(AGC)", .) -->
-<!-- #      -->
-<!-- #   output <- paste("atop(", new_label, ",", r2, ")") -->
-<!-- #    -->
-<!-- #   return(output) -->
-<!-- # } -->
-<!-- #  -->
-<!-- # # plt.agcNDVI.log <- df %>% -->
-<!-- # #   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>% -->
-<!-- # #   ggplot(aes(x = ndvi, y = log(Carbon_stock_A))) + -->
-<!-- # #     geom_smooth(method = 'lm', colour = 'black') + # use this only for temporary measures; best to lm() or nls() and create the uncertainty and line ourselves -->
-<!-- # #     geom_point_setting + -->
-<!-- # #     xlab('NDVI') + ylab('Log-transformed\nAGC (g/m²)') + -->
-<!-- # #       # stat_regline_equation(label.x.npc = 'centre', label.y.npc = 'bottom', decreasing = TRUE, aes(label = paste("atop(", ..eq.label.., ",", ..adj.rr.label.., ")")), colour = 'black', size = base_size*0.4, vjust = 0, hjust = 0.5) + -->
-<!-- # #     stat_regline_equation(label.x.npc = 'centre', label.y.npc = 'bottom', decreasing = TRUE, aes(label = relabel_eq(..eq.label.., ..adj.rr.label..)), colour = 'black', size = base_size*0.3, vjust = 0, hjust = 0.5) + -->
-<!-- # #     theme_axis -->
-<!-- #  -->
-<!-- # plt.agcNDVI.curve <- df %>% -->
-<!-- #   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>% -->
-<!-- #   ggplot(aes(x = ndvi, y = Carbon_stock_A)) + -->
-<!-- #     stat_function(fun = function(x) {0.35 * exp(8.2*x)}, colour = 'black') + -->
-<!-- #     # geom_smooth(method = 'lm') + # use this only for temporary measures; best to lm() or nls() and create the uncertainty and line ourselves -->
-<!-- #     geom_point_setting + -->
-<!-- #     xlab('NDVI') + ylab('AGC (g/m²)') + -->
-<!-- #     annotate('text', x = 0.1, y = 75, hjust = 0, vjust = 0, label = substitute(y == a *"*"* e^(b*"*"*x), -->
-<!-- #              list(x = "NDVI", y = "AGC", -->
-<!-- #                   a = 0.35 %>% round(2), -->
-<!-- #                   b = 8.2 %>% round(2) -->
-<!-- #              )) %>% -->
-<!-- #                 as.expression() %>% -->
-<!-- #                 as.character(), -->
-<!-- #              parse = TRUE, colour = 'black', size = base_size*0.4) + -->
-<!-- #     theme_axis -->
-<!-- #  -->
-<!-- # # plt.agcNDVI.log + plt.agcNDVI.curve -->
-<!-- # plt.agcNDVI.curve -->
-<!-- ``` -->
+p1 <- sprintf("%.2f", -1*param.agb_ndvi[1])
+p2 <- sprintf("%.2f", param.agb_ndvi[2])
+p3 <- sprintf("%.2f", param.agb_ndvi[3])
 
-This is the equation used for the estimation of aboveground carbon from NDVI:
+cat(
+  "\\begin{equation}\n",
+  "\\text{AGB (g/m}^2\\text{)} = \\frac{\\ln(",p2," - \\text{NDVI})}{",p3,"} - ",p1," (\\#eq:inverseNDVIAGB)\n",
+  "\\end{equation}"
+)
+```
 
-\begin{equation}
-\text{AGC} = 0.35 * \mathrm{e}^{8.2*\text{NDVI}} (\#eq:ndviagc)
-\end{equation}
+where the maximum predicted NDVI input is approximately `r max(df.ci.ndvi_agb$ndvi, na.rm = TRUE) %>% signif(2)`. The equation was not forced to intercept at zero due to the previous observation that NDVI might not be at zero when the measured biomass or carbon stock is at 0 g/m².
+
+Similarly, the inverse prediction equation for estimating the AGC from NDVI is:
+
+```{r inverseequationAGC}
+#| echo: false
+#| error: false
+#| message: false
+#| warning: false
+#| results: 'asis' # to force chunk to make output "as is", based on cat() --> parseable by rmarkdown
+
+p1 <- sprintf("%.2f", -1*param.agc_ndvi[1])
+p2 <- sprintf("%.2f", param.agc_ndvi[2])
+p3 <- sprintf("%.2f", param.agc_ndvi[3])
+
+cat(
+  "\\begin{equation}\n",
+  "\\text{AGC (g/m}^2\\text{)} = \\frac{\\ln(",p2," - \\text{NDVI})}{",p3,"} - ",p1," (\\#eq:inverseNDVIAGC)\n",
+  "\\end{equation}"
+)
+```
+
+where the maximum NDVI input is approximately `r max(df.ci.ndvi_agc$ndvi, na.rm = TRUE) %>% signif(2)`. 
 
 
 ```{r AGBBGBratio}
@@ -660,7 +766,6 @@ This is the equation used for the estimation of aboveground carbon from NDVI:
 #| error: false
 #| message: false
 #| warning: false
-#| #| fig.cap: 'Ratio of seagrass aboveground biomass (AGB) to belowground biomass (BGB) across the different sites and years.'
 #| fig.cap: 'Ratio of seagrass belowground biomass (BGB) to aboveground biomass (AGB) across the different sites and years.'
 
 df.agbbgb <- df %>%
@@ -668,19 +773,49 @@ df.agbbgb <- df %>%
   mutate(AGB_BGB = A_per_m2/B_per_m2, 
          BGB_AGB = B_per_m2/A_per_m2,
          location = paste(site, year, sep = "_")) %>%
-  # dplyr::filter(!is.na(AGB_BGB))
   dplyr::filter(!is.na(BGB_AGB))
 
 df.agbbgb %>%
   mutate(location = factor(location, labels = c('Ria de\nAveiro\n(2025)', 'Bourgneuf\nBay\n(2019)', 'Bourgneuf\nBay\n(2025)', 'Cadiz\nBay\n(2025)'))) %>%
-  # ggplot(aes(x = location, y = AGB_BGB)) +
   ggplot(aes(x = location, y = BGB_AGB)) +
     geom_boxplot(fill = 'grey') +
-    # ylab('AGB/BGB ratio') +
     ylab('BGB/AGB ratio') +
     theme_axis +
     theme(axis.title.x = element_blank())
+
+## preparing mean AGB/BGB ratio
+df.agbbgb.table <- df.agbbgb %>%
+  group_by(year, site, location) %>%
+  select(-ID) %>%
+  summarise(mean_AGB_BGB = mean(AGB_BGB), sd_AGB_BGB = sd(AGB_BGB), se_AGB_BGB = sd_AGB_BGB/sqrt(length(AGB_BGB)),
+            mean_BGB_AGB = mean(BGB_AGB), sd_BGB_AGB = sd(BGB_AGB), se_BGB_AGB = sd_BGB_AGB/sqrt(length(BGB_AGB))) %>%
+  ungroup()
+
+report_ratio_by_site <- function(table, loc) {
+  m <- table %>% 
+    dplyr::filter(location == loc) %>% 
+    select(mean_BGB_AGB) %>% 
+    sprintf("%.2f", .)
+  
+  u <- table %>% 
+    dplyr::filter(location == loc) %>% 
+    select(se_BGB_AGB) %>% 
+    sprintf("%.2f", .)
+  
+  return(paste(c(m, u), collapse = "±"))
+}
+
+# report_sd_by_site <- function(table, loc) {
+#   m <- table %>% 
+#     dplyr::filter(location == loc) %>% 
+#     select(sd_BGB_AGB) %>% 
+#     sprintf("%.2f", .)
+# 
+#   return(m)
+# }
 ```
+
+The mean belowground to aboveground biomass ratio (BGB/AGB ratio) and its corresponding standard error for Ria de Aveiro, Bourgneuf Bay in 2019, Bourgneuf Bay in 2025 and Cadiz Bay are `r report_ratio_by_site(df.agbbgb.table, "AV_2025")`, `r report_ratio_by_site(df.agbbgb.table, "BB_2019")`, `r report_ratio_by_site(df.agbbgb.table, "BB_2025")`, and `r report_ratio_by_site(df.agbbgb.table, "CB_2025")`, respectively. The BGB/AGB ratio in Cadiz Bay had the highest variation but lowest mean value (Figure \@ref(fig:AGBBGBratio)). 
 
 
 ```{r s2mapspreprocessing}
@@ -689,21 +824,53 @@ df.agbbgb %>%
 #| message: false
 #| warning: false
 
-## Derive AGB via NDVI (curve)
-ndvi_to_agb <- function(ndvi) {
-  capped_ndvi <- clamp(ndvi, upper = 0.68)
-  
-  output <- -50*log(1.18-1.73*capped_ndvi)
-  
-  return(clamp(output, lower = 0))
-}
+#### This one derives AGC via NDVI directly.
+## However, with BGC, owing to the carbon content difference between leaves and roots, a conversion to AGB and then BGB is warranted
 
-## preparing mean AGB/BGB ratio
-df.agbbgb.table <- df.agbbgb %>%
-  group_by(year, site, location) %>%
-  select(-ID) %>%
-  summarise(mean_AGB_BGB = mean(AGB_BGB),
-            mean_BGB_AGB = mean(BGB_AGB)) 
+## Derive AGB and AGC via NDVI (curve); both predictions already share the base function
+inverse_pred_ndvi_to_input <- function(ndvi, param, lookuptable) {
+  capped_ndvi <- clamp(ndvi, upper = 0.65)
+  
+  # derive inverse prediction name
+  y.name <- lookuptable %>%
+    select(-c(ndvi, lwr, upr, se.fit, uncertainty)) %>%
+    names()
+  
+  # prediction
+  pred <- f.agb_ndvi(capped_ndvi, param) %>%
+    clamp(lower = 0)
+    names(pred) <- y.name
+    
+  # se.fit & uncertainty
+  unc <- app(capped_ndvi, fun = function(r) {
+    # create order list to also sort other columns in table; monotonic curve from equation
+    o <- order(lookuptable$ndvi)
+
+    # mask NA explicitly as app function is not handling it as it should
+    # convert NA areas to a dummy value
+    r <- as.vector(r)
+    na.mask <- is.na(r)
+    r[na.mask] <- 0
+
+    i.min <- pmax(findInterval(r, lookuptable$ndvi), 1)
+    i.max <- pmin(i.min + 1, nrow(lookuptable))
+    i <- ifelse(abs(r - lookuptable$ndvi[i.min]) < abs(r - lookuptable$ndvi[i.max]),
+                 i.min, i.max)
+
+    out <- c(lookuptable$uncertainty[o[i]],
+             lookuptable$se.fit[o[i]])
+    # restore NA values
+    out[na.mask] <- NA
+
+    return(out)
+  })
+  
+  names(unc) <- c('uncertainty', 'se.fit')
+  
+  output <- c(pred, unc)
+  
+  return(output)
+}
 
 ## Ria de Aveiro
 icecreams.AV <- rast('raster/AV_S2C_MSIL2A_20250715_Pred_BFRD_V1_3.tif')
@@ -718,26 +885,28 @@ icecreams.cover.AV <- icecreams.AV$Seagrass_Cover %>%
   terra::mask(icecreams.AV$Seagrass_Cover >= 20, inverse = TRUE, maskvalues = TRUE) 
 
 # NDVI curve to AGB (g/m²)
-seagrass_agb.AV <- ndvi_to_agb(ndvi.AV)
+seagrass_agb.AV <- inverse_pred_ndvi_to_input(ndvi.AV, param.agb_ndvi, df.ci.agb_ndvi)
 
 # AGB to carbon stock --> first aboveground carbon stock map
-# multiplied by site carbon content, aboveground
-seagrass_agc.AV <- mean_TOC %>%
-  dplyr::filter(site == 'AV') %>%
-  select(mean_TOC_A) %>%
-  pull() %>%
-  "*"(seagrass_agb.AV)
+# directly deriving it from NDVI
+seagrass_agc.AV <- inverse_pred_ndvi_to_input(ndvi.AV, param.agc_ndvi, df.ci.agc_ndvi)
   
 # AGB to BGB using mean ratio approach
-seagrass_bgb.AV <- seagrass_agb.AV %>%
-  # "/"(df.agbbgb.table %>%
-  #       dplyr::filter(location == 'AV_2025') %>%
-  #       select(mean_AGB_BGB) %>%
-  #       pull())
+seagrass_bgb.AV <- seagrass_agb.AV$A_per_m2 %>%
   "*"(df.agbbgb.table %>%
       dplyr::filter(location == 'AV_2025') %>%
       select(mean_BGB_AGB) %>%
-      pull())
+      pull()) 
+  names(seagrass_bgb.AV) <- 'B_per_m2'
+seagrass_bgb.AV$se.fit <- seagrass_agb.AV$se.fit %>%
+  "^"(2) %>%
+  "+"(df.agbbgb.table %>%
+      dplyr::filter(location == 'AV_2025') %>%
+      select(se_BGB_AGB) %>%
+      pull() %>%
+      "^"(2)) %>%
+  sqrt()
+seagrass_bgb.AV$uncertainty <- seagrass_bgb.AV$se.fit * 1.96
 
 # BGB to carbon stock --> belowground carbon stock map
 # multiplied by site carbon content, belowground
@@ -745,7 +914,16 @@ seagrass_bgc.AV <- mean_TOC %>%
   dplyr::filter(site == 'AV') %>%
   select(mean_TOC_B) %>%
   pull() %>%
-  "*"(seagrass_bgb.AV)
+  "*"(seagrass_bgb.AV$B_per_m2)
+  names(seagrass_bgc.AV) <- 'Carbon_stock_B'
+seagrass_bgc.AV$uncertainty <- mean_TOC %>%
+  dplyr::filter(site == 'AV') %>%
+  select(se_TOC_B) %>%
+  pull() %>%
+  "^"(2) %>%
+  "+"(seagrass_bgb.AV$se.fit^2) %>%
+  sqrt() %>%
+  "*"(1.96)
 
 ## Bourgneuf Bay
 icecreams.BB <- rast('raster/BB_S2C_MSIL2A_20250825_Pred_BFRD_V1_3.tif')
@@ -760,26 +938,28 @@ icecreams.cover.BB <- icecreams.BB$Seagrass_Cover %>%
   terra::mask(icecreams.BB$Seagrass_Cover >= 20, inverse = TRUE, maskvalues = TRUE) 
 
 # NDVI curve to AGB (g/m²)
-seagrass_agb.BB <- ndvi_to_agb(ndvi.BB)
+seagrass_agb.BB <- inverse_pred_ndvi_to_input(ndvi.BB, param.agb_ndvi, df.ci.agb_ndvi)
 
 # AGB to carbon stock --> first aboveground carbon stock map
-# multiplied by site carbon content, aboveground
-seagrass_agc.BB <- mean_TOC %>%
-  dplyr::filter(site == 'BB') %>%
-  select(mean_TOC_A) %>%
-  pull() %>%
-  "*"(seagrass_agb.BB)
+# directly deriving it from NDVI
+seagrass_agc.BB <- inverse_pred_ndvi_to_input(ndvi.BB, param.agc_ndvi, df.ci.agc_ndvi)
   
 # AGB to BGB using mean ratio approach
-seagrass_bgb.BB <- seagrass_agb.BB %>%
-  # "/"(df.agbbgb.table %>% 
-  #       dplyr::filter(location == 'BB_2025') %>%
-  #       select(mean_AGB_BGB) %>%
-  #       pull())
+seagrass_bgb.BB <- seagrass_agb.BB$A_per_m2 %>%
   "*"(df.agbbgb.table %>% 
         dplyr::filter(location == 'BB_2025') %>%
         select(mean_BGB_AGB) %>%
         pull())
+  names(seagrass_bgb.BB) <- 'B_per_m2'
+seagrass_bgb.BB$se.fit <- seagrass_agb.BB$se.fit %>%
+  "^"(2) %>%
+  "+"(df.agbbgb.table %>%
+      dplyr::filter(location == 'BB_2025') %>%
+      select(se_BGB_AGB) %>%
+      pull() %>%
+      "^"(2)) %>%
+  sqrt()
+seagrass_bgb.BB$uncertainty <- seagrass_agb.BB$se.fit * 1.96
 
 # BGB to carbon stock --> belowground carbon stock map
 # multiplied by site carbon content, belowground
@@ -787,7 +967,16 @@ seagrass_bgc.BB <- mean_TOC %>%
   dplyr::filter(site == 'BB') %>%
   select(mean_TOC_B) %>%
   pull() %>%
-  "*"(seagrass_bgb.BB)
+  "*"(seagrass_bgb.BB$B_per_m2)
+  names(seagrass_bgc.BB) <- 'Carbon_stock_B'
+seagrass_bgc.BB$uncertainty <- mean_TOC %>%
+  dplyr::filter(site == 'BB') %>%
+  select(se_TOC_B) %>%
+  pull() %>%
+  "^"(2) %>%
+  "+"(seagrass_bgb.BB$se.fit^2) %>%
+  sqrt() %>%
+  "*"(1.96)
 
 ## Cadiz Bay
 icecreams.CB <- rast('raster/CB_S2B_MSIL2A_20250614_Pred_BFRD_V1_3.tif')
@@ -802,26 +991,28 @@ icecreams.cover.CB <- icecreams.CB$Seagrass_Cover %>%
   terra::mask(icecreams.CB$Seagrass_Cover >= 20, inverse = TRUE, maskvalues = TRUE) 
 
 # NDVI curve to AGB (g/m²)
-seagrass_agb.CB <- ndvi_to_agb(ndvi.CB)
+seagrass_agb.CB <- inverse_pred_ndvi_to_input(ndvi.CB, param.agb_ndvi, df.ci.agb_ndvi)
 
 # AGB to carbon stock --> first aboveground carbon stock map
-# multiplied by site carbon content, aboveground
-seagrass_agc.CB <- mean_TOC %>%
-  dplyr::filter(site == 'CB') %>%
-  select(mean_TOC_A) %>%
-  pull() %>%
-  "*"(seagrass_agb.CB)
+# directly deriving it from NDVI
+seagrass_agc.CB <- inverse_pred_ndvi_to_input(ndvi.CB, param.agc_ndvi, df.ci.agc_ndvi)
   
 # AGB to BGB using mean ratio approach
-seagrass_bgb.CB <- seagrass_agb.CB %>%
-  # "/"(df.agbbgb.table %>% 
-  #       dplyr::filter(location == 'CB_2025') %>%
-  #       select(mean_AGB_BGB) %>%
-  #       pull())
+seagrass_bgb.CB <- seagrass_agb.CB$A_per_m2 %>%
   "*"(df.agbbgb.table %>% 
         dplyr::filter(location == 'CB_2025') %>%
         select(mean_BGB_AGB) %>%
         pull())
+  names(seagrass_bgb.CB) <- 'B_per_m2'
+seagrass_bgb.CB$se.fit <- seagrass_agb.CB$se.fit %>%
+  "^"(2) %>%
+  "+"(df.agbbgb.table %>%
+      dplyr::filter(location == 'CB_2025') %>%
+      select(se_BGB_AGB) %>%
+      pull() %>%
+      "^"(2)) %>%
+  sqrt() 
+seagrass_bgb.CB$uncertainty <- seagrass_agb.CB$se.fit * 1.96
 
 # BGB to carbon stock --> belowground carbon stock map
 # multiplied by site carbon content, belowground
@@ -829,7 +1020,16 @@ seagrass_bgc.CB <- mean_TOC %>%
   dplyr::filter(site == 'CB') %>%
   select(mean_TOC_B) %>%
   pull() %>%
-  "*"(seagrass_bgb.CB)
+  "*"(seagrass_bgb.CB$B_per_m2)
+  names(seagrass_bgc.CB) <- 'Carbon_stock_B'
+seagrass_bgc.CB$uncertainty <- mean_TOC %>%
+  dplyr::filter(site == 'CB') %>%
+  select(se_TOC_B) %>%
+  pull() %>%
+  "^"(2) %>%
+  "+"(seagrass_bgb.CB$se.fit^2) %>%
+  sqrt() %>%
+  "*"(1.96)
 ```
 
 
@@ -858,48 +1058,11 @@ seagrass_bgc.CB <- mean_TOC %>%
 #| warning: false
 #| fig.cap: 'Sentinel-2-derived predicted carbon maps for the field campaign dates in 2025.'
 
-# import.icecreams <- function(image.path) {
-#   map.ice <- rast(image.path)
-#     map.ice[map.ice == 0 | map.ice == -1] <- NA
-#     
-#   return(map.ice)
-# }
-#   
-# import.ndvi <- function(image.path) {
-#   map.index <- rast(image.path)
-#   
-#   return(map.index)
-# } 
-
-# rgb.AV <- rast('raster/AV_S2C_MSIL2A_20250714_rgb.tif')
-# 
-# p.rgb.AV <- plotRGB(rgb.AV, r = 3, g = 2, b = 1, stretch = 'lin', axes = TRUE)
-#   terra::sbar(xy = 'topleft')
-# p.agb.AV <- terra::plot(seagrass_agb.AV)
-#   terra::sbar(xy = 'topleft')
-
-
-# pal.icecreams <- c('#ded4c3','#926e62','#c6c97c','#8ca271','#ddac74','#a9665e','#ca474f','#9ec8c7','#b8dc70')
-# labels.icecreams <- c("Bare Sand","Bare Sediment","Chlorophyta","Magnoliopsida","Microphytobenthos","Phaeophyceae","Rhodophyta","Water","Xanthophyceae")
-# 
-# map.class <- import.icecreams('data/ice_creams_prediction/S2C_MSIL2A_20250715T113341_N0511_R080_T29TNF_20250715T165315_Pred_BFRD_V1_3.tif')
-#   levels(map.class$Out_Class) <- data.frame(id=1:9, cover = labels.icecreams)
-# 
-# pal.class <- colorFactor(pal.icecreams, domain = 1:9, na.color = "transparent")
-# 
-# map.class.seagrass <- map.class
-#   map.class.seagrass$Out_Class[map.class.seagrass$Out_Class != 4] <- NA
-#   levels(map.class.seagrass$Out_Class) <- data.frame(id=4, cover = labels.icecreams[4])
-# 
-# 
-# map.ndvi <- import.ndvi('data/ndvi/S2C_MSIL2A_20250715T113341_N0511_R080_T29TNF_20250715T165315_ndvi.tif')
-
 knitr::include_graphics('map/Predicted_carbon_map_v2.png')
 ```
 
 
-
-```{r tablecarbonmaps2025}
+```{r tablecarbonmaps2025preprocessing}
 #| echo: false
 #| error: false
 #| message: false
@@ -916,11 +1079,17 @@ s2map_to_summedvalue <- function(map) {
 
 # check if numbers are the same as in Aveiro --> else tweak parameters above to get the same results before changing other stuff
 ## raster-summation
-sum.agb.AV <- s2map_to_summedvalue(seagrass_agb.AV)/1e6  ## aboveground biomass (conversion from g to Mg)
-sum.agc.AV <- s2map_to_summedvalue(seagrass_agc.AV)/1e6  ## aboveground stock (conversion from g to Mg)
+sum.agb.AV <- s2map_to_summedvalue(seagrass_agb.AV$A_per_m2)/1e6  ## aboveground biomass (conversion from g to Mg)
+sum.agc.AV <- s2map_to_summedvalue(seagrass_agc.AV$Carbon_stock_A)/1e6  ## aboveground stock (conversion from g to Mg)
 
-sum.bgb.AV <- s2map_to_summedvalue(seagrass_bgb.AV)/1e6  ## aboveground biomass (conversion from g to Mg)
-sum.bgc.AV <- s2map_to_summedvalue(seagrass_bgc.AV)/1e6  ## aboveground stock (conversion from g to Mg)
+sum.bgb.AV <- s2map_to_summedvalue(seagrass_bgb.AV$B_per_m2)/1e6  ## aboveground biomass (conversion from g to Mg)
+sum.bgc.AV <- s2map_to_summedvalue(seagrass_bgc.AV$Carbon_stock_B)/1e6  ## aboveground stock (conversion from g to Mg)
+
+unc.agb.AV <- s2map_to_summedvalue(seagrass_agb.AV$uncertainty)/1e6  ## aboveground biomass (conversion from g to Mg)
+unc.agc.AV <- s2map_to_summedvalue(seagrass_agc.AV$uncertainty)/1e6  ## aboveground stock (conversion from g to Mg)
+
+unc.bgb.AV <- s2map_to_summedvalue(seagrass_bgb.AV$uncertainty)/1e6  ## aboveground biomass (conversion from g to Mg)
+unc.bgc.AV <- s2map_to_summedvalue(seagrass_bgc.AV$uncertainty)/1e6  ## aboveground stock (conversion from g to Mg)
 
 sum.Area.AV <- icecreams.AV$Out_Class %>%
   mask(icecreams.AV$Out_Class, maskvalues = 0) %>%
@@ -931,11 +1100,17 @@ sum.Area.AV <- icecreams.AV$Out_Class %>%
 sum.cumArea.AV <- s2map_to_summedvalue(icecreams.cover.AV)/1e6  ## cumulative sg cover (there's an innate 1e2 multiplication, so the 1e6 negates it to make it 1e4 for ha conversion)
 
 
-sum.agb.BB <- s2map_to_summedvalue(seagrass_agb.BB)/1e6  ## aboveground biomass
-sum.agc.BB <- s2map_to_summedvalue(seagrass_agc.BB)/1e6  ## aboveground stock
+sum.agb.BB <- s2map_to_summedvalue(seagrass_agb.BB$A_per_m2)/1e6  ## aboveground biomass
+sum.agc.BB <- s2map_to_summedvalue(seagrass_agc.BB$Carbon_stock_A)/1e6  ## aboveground stock
 
-sum.bgb.BB <- s2map_to_summedvalue(seagrass_bgb.BB)/1e6  ## aboveground biomass
-sum.bgc.BB <- s2map_to_summedvalue(seagrass_bgc.BB)/1e6  ## aboveground stock
+sum.bgb.BB <- s2map_to_summedvalue(seagrass_bgb.BB$B_per_m2)/1e6  ## aboveground biomass
+sum.bgc.BB <- s2map_to_summedvalue(seagrass_bgc.BB$Carbon_stock_B)/1e6  ## aboveground stock
+
+unc.agb.BB <- s2map_to_summedvalue(seagrass_agb.BB$uncertainty)/1e6  ## aboveground biomass (conversion from g to Mg)
+unc.agc.BB <- s2map_to_summedvalue(seagrass_agc.BB$uncertainty)/1e6  ## aboveground stock (conversion from g to Mg)
+
+unc.bgb.BB <- s2map_to_summedvalue(seagrass_bgb.BB$uncertainty)/1e6  ## aboveground biomass (conversion from g to Mg)
+unc.bgc.BB <- s2map_to_summedvalue(seagrass_bgc.BB$uncertainty)/1e6  ## aboveground stock (conversion from g to Mg)
 
 sum.Area.BB <- icecreams.BB$Out_Class %>%
   mask(icecreams.BB$Out_Class, maskvalues = 0) %>%
@@ -946,11 +1121,17 @@ sum.Area.BB <- icecreams.BB$Out_Class %>%
 sum.cumArea.BB <- s2map_to_summedvalue(icecreams.cover.BB)/1e6  ## cumulative sg cover (there's an innate 1e2 multiplication, so the 1e6 negates it to make it 1e4 for ha conversion)
 
 
-sum.agb.CB <- s2map_to_summedvalue(seagrass_agb.CB)/1e6  ## aboveground biomass
-sum.agc.CB <- s2map_to_summedvalue(seagrass_agc.CB)/1e6  ## aboveground stock
+sum.agb.CB <- s2map_to_summedvalue(seagrass_agb.CB$A_per_m2)/1e6  ## aboveground biomass
+sum.agc.CB <- s2map_to_summedvalue(seagrass_agc.CB$Carbon_stock_A)/1e6  ## aboveground stock
 
-sum.bgb.CB <- s2map_to_summedvalue(seagrass_bgb.CB)/1e6  ## aboveground biomass
-sum.bgc.CB <- s2map_to_summedvalue(seagrass_bgc.CB)/1e6  ## aboveground stock
+sum.bgb.CB <- s2map_to_summedvalue(seagrass_bgb.CB$B_per_m2)/1e6  ## aboveground biomass
+sum.bgc.CB <- s2map_to_summedvalue(seagrass_bgc.CB$Carbon_stock_B)/1e6  ## aboveground stock
+
+unc.agb.CB <- s2map_to_summedvalue(seagrass_agb.CB$uncertainty)/1e6  ## aboveground biomass (conversion from g to Mg)
+unc.agc.CB <- s2map_to_summedvalue(seagrass_agc.CB$uncertainty)/1e6  ## aboveground stock (conversion from g to Mg)
+
+unc.bgb.CB <- s2map_to_summedvalue(seagrass_bgb.CB$uncertainty)/1e6  ## aboveground biomass (conversion from g to Mg)
+unc.bgc.CB <- s2map_to_summedvalue(seagrass_bgc.CB$uncertainty)/1e6  ## aboveground stock (conversion from g to Mg)
 
 sum.Area.CB <- icecreams.CB$Out_Class %>%
   mask(icecreams.CB$Out_Class, maskvalues = 0) %>%
@@ -961,18 +1142,25 @@ sum.Area.CB <- icecreams.CB$Out_Class %>%
 sum.cumArea.CB <- s2map_to_summedvalue(icecreams.cover.CB)/1e6  ## cumulative sg cover (there's an innate 1e2 multiplication, so the 1e6 negates it to make it 1e4 for ha conversion)
 
 
+compile_results <- function(main_result, unc) {
+  m <- main_result %>% sprintf("%.2f", .)
+  u <- unc %>% sprintf("%.2f", .)
+  
+  return(paste(c(m, u), collapse = "±"))
+}
+
 ## compiled table of predicted carbon maps (2025)
-table.data <- data.frame(
+table.carbon <- data.frame(
   list(
     "Site" = c('Bourgneuf Bay', 'Ria de Aveiro', 'Cadiz Bay', 'Total'),
     
     "Date" = c("25 August 2025", "15 July 2025", "14 June 2025", ''),
     
     "Total intertidal area" = c(sum.Area.BB, sum.Area.AV, sum.Area.CB,
-                                sum(sum.Area.BB, sum.Area.AV, sum.Area.CB)) %>% round(2),
+                                sum(sum.Area.BB, sum.Area.AV, sum.Area.CB)) %>% sprintf("%.2f", .),
     
     "Cumulative seagrass area" = c(sum.cumArea.BB, sum.cumArea.AV, sum.cumArea.CB,
-                                   sum(sum.cumArea.BB, sum.cumArea.AV, sum.cumArea.CB)) %>% round(2),
+                                   sum(sum.cumArea.BB, sum.cumArea.AV, sum.cumArea.CB)) %>% sprintf("%.2f", .),
     
     "BGB/AGB ratio" = c(df.agbbgb.table %>% dplyr::filter(location == 'BB_2025') %>% select(mean_BGB_AGB) %>% pull() %>% round(2),
                         df.agbbgb.table %>% dplyr::filter(location == 'AV_2025') %>% select(mean_BGB_AGB) %>% pull() %>% round(2),
@@ -980,34 +1168,54 @@ table.data <- data.frame(
                         ''
                         ),
     
-    "Aboveground biomass" = c(sum.agb.BB, sum.agb.AV, sum.agb.CB,
-                              sum(c(sum.agb.BB, sum.agb.AV, sum.agb.CB))) %>% round(2),
+    "Aboveground biomass" = c(compile_results(sum.agb.BB,unc.agb.BB), compile_results(sum.agb.AV,unc.agb.AV), compile_results(sum.agb.CB,unc.agb.CB),
+                              compile_results(sum(sum.agb.BB, sum.agb.AV, sum.agb.CB), sum(unc.agb.BB, unc.agb.AV, unc.agb.CB))),
     
-    "Belowground biomass" = c(sum.bgb.BB, sum.bgb.AV, sum.bgb.CB,
-                              sum(c(sum.bgb.BB, sum.bgb.AV, sum.bgb.CB))) %>% round(2),
+    "Belowground biomass" = c(compile_results(sum.bgb.BB,unc.bgb.BB), compile_results(sum.bgb.AV,unc.bgb.AV), compile_results(sum.bgb.CB,unc.bgb.CB),
+                              compile_results(sum(sum.bgb.BB, sum.bgb.AV, sum.bgb.CB), sum(unc.bgb.BB, unc.bgb.AV, unc.bgb.CB))),
     
-    "Aboveground carbon" = c(sum.agc.BB, sum.agc.AV, sum.agc.CB,
-                             sum(c(sum.agc.BB, sum.agc.AV, sum.agc.CB))) %>% round(2),
+    "Aboveground carbon" = c(compile_results(sum.agc.BB,unc.agc.BB), compile_results(sum.agc.AV,unc.agc.AV), compile_results(sum.agc.CB,unc.agc.CB),
+                             compile_results(sum(sum.agc.BB, sum.agc.AV, sum.agc.CB), sum(unc.agc.BB, unc.agc.AV, unc.agc.CB))),
     
-    "Belowground carbon" = c(sum.bgc.BB, sum.bgc.AV, sum.bgc.CB,
-                             sum(c(sum.bgc.BB, sum.bgc.AV, sum.bgc.CB))) %>% round(2)
+    "Belowground carbon" = c(compile_results(sum.bgc.BB,unc.bgc.BB), compile_results(sum.bgc.AV,unc.bgc.AV), compile_results(sum.bgc.CB,unc.bgc.CB),
+                             compile_results(sum(sum.bgc.BB, sum.bgc.AV, sum.bgc.CB), sum(unc.bgc.BB, unc.bgc.AV, unc.bgc.CB)))
   )
 )
 
-names(table.data) <- c('Site', 'Date', 'Total intertidal area (ha)', 'Cumulative seagrass area (ha)', 'Mean Belowground biomass to aboveground biomass ratio', 'Total aboveground biomass (Mg DW)', 'Total belowground biomass (Mg DW)', 'Total aboveground carbon stock (Mg C)', 'Total belowground carbon stock (Mg C)')
+names(table.carbon) <- c('Site', 'Date', 'Total intertidal area (ha)', 'Cumulative seagrass area (ha)', 'Mean Belowground biomass to aboveground biomass ratio', 'Total aboveground biomass (Mg DW)', 'Total belowground biomass (Mg DW)', 'Total aboveground carbon stock (Mg C)', 'Total belowground carbon stock (Mg C)')
 
-knitr::kable(table.data, 
+report_carbon_table <- function(column.of.interest, site.name) {
+  o <- table.carbon %>% 
+    dplyr::filter(Site == site.name) %>%
+    select(column.of.interest) %>%
+    pull()
+  
+  return(o)
+}
+```
+
+Of the three sites, Bourgneuf Bay had the largest cumulative seagrass area at `r report_carbon_table("Cumulative seagrass area (ha)", "Bourgneuf Bay")` ha, followed by Ria de Aveiro at `r report_carbon_table("Cumulative seagrass area (ha)", "Ria de Aveiro")` ha, and finally Cadiz Bay at `r report_carbon_table("Cumulative seagrass area (ha)", "Cadiz Bay")` ha (Table \@ref(tab:tablecarbonmaps2025)). Correspondingly, Bourgneuf Bay has the highest predicted total AGB (`r report_carbon_table("Total aboveground biomass (Mg DW)", "Bourgneuf Bay")` Mg DW), total belowground biomass (BGB) (`r report_carbon_table("Total belowground biomass (Mg DW)", "Bourgneuf Bay")` Mg DW), total AGC (`r report_carbon_table("Total aboveground carbon stock (Mg C)", "Bourgneuf Bay")` Mg C), and total belowground carbon stock (BGC) (`r report_carbon_table("Total belowground carbon stock (Mg C)", "Bourgneuf Bay")` Mg C), while Cadiz Bay has the least predicted values. 
+
+The predicted AGB and AGC had a relatively small uncertainty compared to their predicted value, with the highest AGB prediction uncertainty of `r round(unc.agb.CB/sum.agb.CB*100, 2)` % at Cadiz Bay and highest AGC prediction uncertainty of `r round(unc.agc.AV/sum.agc.AV*100, 2)` % at Ria de Aveiro. Owing to the propagation of errors, the prediction uncertainty of the BGB and BGC were substantially more (Table \@ref(tab:tablecarbonmaps2025)). However, almost all the prediction uncertainty of the BGB and BGC were contributed by the initial prediction uncertainty of the AGB, and the prediction uncertainty barely increased even with the contribution from the BGB and BGC conversion.
+
+```{r tablecarbonmaps2025}
+#| echo: false
+#| error: false
+#| message: false
+#| warning: false
+
+knitr::kable(table.carbon, 
              format = "pipe",
              align = 'c',
              caption = 'Predicted cover values.')
-
-
 ```
 
 ## Discussion
 
 Work in progress
 
+
+<!-- There is less seagrass in 2025 than in 2021 (compare the maps with Bede's maps; predicted areas areas are less) -->
 
 
 <!-- Genera specific soil organic carbon stocks (Krause, 2025) // and belowground biomass (check their Supp Mat); Cymodocea is similar to Zostera, so for now, any errors or differences are not too great. however, care needs to be taken if extrapolated to other genera, such as Posidonia. Ruppia is also similar to Zostera. large persistent seagrasses species are associated with higher C stocks than ephermeral species (can we synthesise the phenology from Bede's paper to talk about this point? Zostera, especially across latitude, might have a different or maybe compromised[?] stocks); need to consider species, if not functional groups. inaccurate estimates if extrapolating between functional groups. luckily the three species in our study sites are similar enough based on Krause's figures. Our meadows are assumed persistent and recurring, so we shouldn't have the issue of Cstock input previously deposited from other species. however, we might need to acknowledge the possibility of overestimating true stock given our parameters (so we can still do estimated maximum stock?) -->
@@ -1019,33 +1227,14 @@ Work in progress
 <!-- given all these from Krause, a separate soil carbon analysis/work is definitely needed (link in to our next paper) -->
 
 
+<!-- wahyudi 2020 tried modelling prediction of aboveground carbon and belowground carbon of different species of seagrasses in indonesia. AGC was best predicted by biomass and coverage, while BGC was best predicted by density, biomass and coverage. biomass was best or most significant seagrass-related variable for predicting agc and bgc. however, more than one variable is necessary to estimate carbon stock (see previous sentences). Their biomass is derived from multiplying shoot density and dry weight. they have a bunch of linear equations, of which AGC/biomass is one of them. -->
+
+<!-- Wicaksono 2022 reported near consistent AGC over time for a tropical site. -->
+
+<!-- (Mar's recommendation) seagrass carbon is species specific -- correction factor equivalent for Z. noltii. need to put in discussion as limitation. also maybe region/site specific? -->
+
 
 ## Supplementary data
-
-<!-- ```{r SupMatNDVIagcCurve} -->
-<!-- # #| echo: false -->
-<!-- # #| error: false -->
-<!-- # #| message: false -->
-<!-- # #| warning: false -->
-<!-- # #| fig.cap: 'Supplementary Material: Relationship between the spectroradiometer-derived NDVI values and the seagrass aboveground carbon (AGC).' -->
-<!-- #  -->
-<!-- # df %>% -->
-<!-- #   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>% -->
-<!-- #   ggplot(aes(x = Carbon_stock_A, y = ndvi)) + -->
-<!-- #     stat_function(fun = function(x) {0.675 - 0.75 * exp(-0.08*x)}, colour = 'black') + -->
-<!-- #     geom_point_setting + -->
-<!-- #     xlab('AGC (g/m²)') + ylab('NDVI') + -->
-<!-- #     annotate('text', x = 50, y = 0.2, hjust = 0, vjust = 0, label = substitute(y == a * (1 - b*"*"*e^(c*"*"*x) ),  -->
-<!-- #              list(x = "AGC", y = "NDVI", -->
-<!-- #                   a = 0.675 %>% round(2), -->
-<!-- #                   b = 0.75 %>% round(2), -->
-<!-- #                   c = -0.08 %>% round(2) -->
-<!-- #              )) %>%  -->
-<!-- #                 as.expression() %>% -->
-<!-- #                 as.character(),  -->
-<!-- #             parse = TRUE, colour = 'black', size = base_size*0.4) + -->
-<!-- #     theme_axis -->
-<!-- ``` -->
 
 ```{r SupMatTableNoOfData}
 #| echo: false
@@ -1095,46 +1284,37 @@ knitr::kable(table.data,
 #| error: false
 #| message: false
 #| warning: false
-#| fig.cap: 'Relationship between the seagrass aboveground carbon (AGC) and the spectroradiometer-derived NDVI values.'
+#| fig.cap: 'Inverse predicted relationship between the seagrass aboveground carbon (AGC) and the spectroradiometer-derived NDVI values. The uncertainty for the AGC was derived from the uncertainty of the NDVI prediction.'
 
-relabel_eq <- function(label, r2) {
-  new_label <- gsub("italic\\(x\\)", "NDVI", label) %>%
-    gsub("italic\\(y\\)", "ln(AGC)", .)
-    
-  output <- paste("atop(", new_label, ",", r2, ")")
-  
-  return(output)
-}
+# rmse.agc_ndvi <- df.ndvi_agc %>%
+#   mutate(pred.agc = param.agc_ndvi[1]*log(param.agc_ndvi[2] - ndvi) - param.agc_ndvi[3],
+#          residual.agc = Carbon_stock_A - pred.agc
+#          ) %>%
+#   select(residual.agc) %>% 
+#   "^"(2) %>%
+#   mean(na.rm = TRUE) %>%
+#   sqrt()
 
-# plt.agcNDVI.log <- df %>%
-#   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
-#   ggplot(aes(x = ndvi, y = log(Carbon_stock_A))) +
-#     geom_smooth(method = 'lm', colour = 'black') + # use this only for temporary measures; best to lm() or nls() and create the uncertainty and line ourselves
-#     geom_point_setting +
-#     xlab('NDVI') + ylab('Log-transformed\nAGC (g/m²)') +
-#       # stat_regline_equation(label.x.npc = 'centre', label.y.npc = 'bottom', decreasing = TRUE, aes(label = paste("atop(", ..eq.label.., ",", ..adj.rr.label.., ")")), colour = 'black', size = base_size*0.4, vjust = 0, hjust = 0.5) +
-#     stat_regline_equation(label.x.npc = 'centre', label.y.npc = 'bottom', decreasing = TRUE, aes(label = relabel_eq(..eq.label.., ..adj.rr.label..)), colour = 'black', size = base_size*0.3, vjust = 0, hjust = 0.5) +
-#     theme_axis
-
-plt.agcNDVI.curve <- df %>%
+df.ndvi_agc %>%
   select(ID, Carbon_stock_A, ndvi, year, site, Group) %>%
   ggplot(aes(x = ndvi, y = Carbon_stock_A)) +
-    stat_function(fun = function(x) {0.35 * exp(8.2*x)}, colour = 'black') +
-    # geom_smooth(method = 'lm') + # use this only for temporary measures; best to lm() or nls() and create the uncertainty and line ourselves
+    geom_ribbon(data = df.ci.agc_ndvi, aes(x = ndvi, ymin = lwr, ymax = upr), alpha = 0.4, inherit.aes = FALSE) +
+    stat_function(fun = function(x) {param.agc_ndvi[1]*log(param.agc_ndvi[2] - x) - param.agc_ndvi[3]}, colour = 'black') +
     geom_point_setting +
     xlab('NDVI') + ylab('AGC (g/m²)') +
-    annotate('text', x = 0.1, y = 75, hjust = 0, vjust = 0, label = substitute(y == a *"*"* e^{b*"*"*x},
+    annotate('text', x = 0.1, y = 100, hjust = 0, vjust = 0, label = substitute(atop(y == a *"*"* ln(b - x) - c, "RMSE =" ~ rmse),
              list(x = "NDVI", y = "AGC",
-                  a = 0.35 %>% round(2),
-                  b = 8.2 %>% round(2)
+                  a = -1*param.agc_ndvi[1] %>% round(2),
+                  b = param.agc_ndvi[2] %>% round(2),
+                  c = param.agc_ndvi[3] %>% round(2),
+                  rmse = rmse.ndvi_agc %>% signif(2)
              )) %>%
                 as.expression() %>%
                 as.character(),
              parse = TRUE, colour = 'black', size = base_size*0.4) +
     theme_axis
-
-# plt.agcNDVI.log + plt.agcNDVI.curve
-plt.agcNDVI.curve
 ```
+
+
 
 ## References
