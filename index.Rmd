@@ -36,7 +36,9 @@ This is a work in progress document for an upcoming publication.
 
 ## Introduction
 
+
 Work in progress.
+
 
 ## Methods and Materials
 
@@ -731,7 +733,7 @@ p3 <- sprintf("%.2f", param.agb_ndvi[3])
 
 cat(
   "\\begin{equation}\n",
-  "\\text{AGB (g/m}^2\\text{)} = \\frac{\\ln(",p2," - \\text{NDVI})}{",p3,"} - ",p1," (\\#eq:inverseNDVIAGB)\n",
+  "\\text{AGB (g/m}^2\\text{)} = \\frac{\\ln(",p2," - \\text{NDVI})}{",p1,"} - ",p3," (\\#eq:inverseNDVIAGB)\n",
   "\\end{equation}"
 )
 ```
@@ -753,7 +755,7 @@ p3 <- sprintf("%.2f", param.agc_ndvi[3])
 
 cat(
   "\\begin{equation}\n",
-  "\\text{AGC (g/m}^2\\text{)} = \\frac{\\ln(",p2," - \\text{NDVI})}{",p3,"} - ",p1," (\\#eq:inverseNDVIAGC)\n",
+  "\\text{AGC (g/m}^2\\text{)} = \\frac{\\ln(",p2," - \\text{NDVI})}{",p1,"} - ",p3," (\\#eq:inverseNDVIAGC)\n",
   "\\end{equation}"
 )
 ```
@@ -1302,7 +1304,7 @@ df.ndvi_agc %>%
     stat_function(fun = function(x) {param.agc_ndvi[1]*log(param.agc_ndvi[2] - x) - param.agc_ndvi[3]}, colour = 'black') +
     geom_point_setting +
     xlab('NDVI') + ylab('AGC (g/m²)') +
-    annotate('text', x = 0.1, y = 100, hjust = 0, vjust = 0, label = substitute(atop(y == a *"*"* ln(b - x) - c, "RMSE =" ~ rmse),
+    annotate('text', x = 0.1, y = 100, hjust = 0, vjust = 0, label = substitute(atop(y == frac(ln(b - x), a) - c, "RMSE =" ~ rmse),
              list(x = "NDVI", y = "AGC",
                   a = -1*param.agc_ndvi[1] %>% round(2),
                   b = param.agc_ndvi[2] %>% round(2),
@@ -1315,6 +1317,37 @@ df.ndvi_agc %>%
     theme_axis
 ```
 
+
+<!-- ```{r troubleshoot} -->
+<!-- # #| echo: false -->
+<!-- # #| error: false -->
+<!-- # #| message: false -->
+<!-- # #| warning: false -->
+<!-- #  -->
+<!-- # # library(see) -->
+<!-- #  -->
+<!-- # ci.agc_ndvi$bootstrap %>% -->
+<!-- #   data.frame() %>% -->
+<!-- #   mutate(iteration = as.character(1:2000)) %>% -->
+<!-- #   pivot_longer(cols = !iteration, names_to = "x", values_to = "y") %>% -->
+<!-- #   mutate(x = gsub("X","", x) %>% as.numeric) %>% -->
+<!-- #   ggplot(aes(x = x, y = y, colour =  iteration)) + -->
+<!-- #     geom_line(show.legend = FALSE)  -->
+<!-- #  -->
+<!-- # ci.agc_ndvi$par %>% -->
+<!-- #   data.frame() %>% -->
+<!-- #   rename(c('p1' = 'X1', 'p2' = 'X2' , 'p3' = 'X3')) %>% -->
+<!-- #   pivot_longer(cols = everything(), names_to = 'param', values_to = "val") %>% -->
+<!-- #   ggplot(aes(x = param, y = val, fill = param)) + -->
+<!-- #     see::geom_violindot() + -->
+<!-- #     facet_wrap(. ~ param, scales = 'free') -->
+<!-- ``` -->
+
+<!-- Personally, I think that I need to declare more supplementary materials: 
+1. the wet content of powder results
+2. the carbon content results, with p-value for site-specifc data; use graph if needed.
+
+-->
 
 
 ## References
